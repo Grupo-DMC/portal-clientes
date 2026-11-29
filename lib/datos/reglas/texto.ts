@@ -73,3 +73,11 @@ export const normalizar = (s: string) =>
     .toLowerCase();
 
 export const plural = (n: number, uno: string, varios: string) => (n === 1 ? uno : varios);
+
+/** «Puma · Mall Plaza Norte» → «Mall Plaza Norte»; quita también «Puma » al inicio (prototipo: splitName). */
+export function nombreLocal(nombre: string, marcas: readonly string[]): string {
+  const i = nombre.indexOf(" · ");
+  if (i > -1) return nombre.slice(i + 3);
+  const m = marcas.find((x) => nombre.startsWith(x + " "));
+  return m ? nombre.slice(m.length + 1) : nombre;
+}

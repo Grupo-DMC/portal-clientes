@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { useMemo, useRef, useState } from "react";
 import type { EstadoSucursal, Garantia } from "@/lib/datos/contratos/modulos";
 import { deTexto, DIA_MS, fechaLarga } from "@/lib/datos/reglas/fechas";
-import { iniciales, normalizar, plural } from "@/lib/datos/reglas/texto";
+import { iniciales, nombreLocal, normalizar, plural } from "@/lib/datos/reglas/texto";
 import { Donut, GraficoMeses, type Segmento } from "./Graficos";
 
 // Dashboard del cliente (prototipo: renderHead, renderAtt, renderKpis,
@@ -47,14 +47,6 @@ const IcGar = ({ tam = 14 }: { tam?: number }) => (<svg width={tam} height={tam}
 const IcVis = () => (<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0" /><circle cx="12" cy="10" r="3" /></svg>);
 const IcIr = () => (<svg className="pc-go" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6" /></svg>);
 const IcOrden = () => (<svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M5 1 8 4H2zM5 9 2 6h6z" fill="currentColor" /></svg>);
-
-/** «Puma · Mall Plaza Norte» → «Mall Plaza Norte» (prototipo: splitName). */
-function nombreLocal(nombre: string, marcas: string[]): string {
-  const i = nombre.indexOf(" · ");
-  if (i > -1) return nombre.slice(i + 3);
-  const m = marcas.find((x) => nombre.startsWith(x + " "));
-  return m ? nombre.slice(m.length + 1) : nombre;
-}
 
 export function Dashboard({ hoy: hoyTxt, saludo, cliente, sucursales, visitas, garantia, puede }: Props) {
   const router = useRouter();

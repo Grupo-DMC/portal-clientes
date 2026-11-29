@@ -120,7 +120,7 @@ Lo que la fase 1 no trae: las pantallas de las secciones (cada una en su fase), 
 - Contratos: `lib/datos/contratos/comun.ts` y `modulos.ts`, en vez de un archivo por módulo. Repos: los 14 del plan más `NavegacionRepo` (contadores de la barra lateral) y `DemoRepo` (reinicio).
 - Verificación: typecheck y lint en verde; 151 combinaciones (ruta × perfil × 1440/1024/390 px) sin errores de consola ni scroll horizontal; 20 pruebas de teclado y accesibilidad; build de producción sin `/dev/componentes`; sin `DEMO_PERMITIDO` el servidor no arranca; aviso de demostración fuera de localhost.
 
-### 0.8 Estado de la fase 2 (29-11-2026): Dashboard del cliente, esperando aprobación
+### 0.8 Estado de la fase 2 (29-11-2026): Dashboard del cliente, terminada y aprobada (29-11-2026)
 - `app/portal/page.tsx` (lectura en el servidor) + `components/portal/dashboard/{Dashboard,Graficos}.tsx`. Capa de datos: `clientes.obtenerGarantia`, `sucursales.listarSucursales` y `visitas.listarVisitas` (año, sucursal y estado; el resto de filtros llega en la fase 4), siempre filtrados por cliente y alcance.
 - Verificación: typecheck, lint y build en verde; con Sofía, los 11 bloques del dashboard calzan texto a texto con el prototipo y 12 de 15 interacciones dan lo mismo (las 3 restantes, abajo); Rodrigo ve solo sus 13 sucursales de regiones; jefe de tienda y cuenta de local no tienen dashboard (van a Mis sucursales); matriz de 151 combinaciones y 20 pruebas de teclado sin errores.
 - Diferencias con el prototipo:
@@ -129,11 +129,28 @@ Lo que la fase 1 no trae: las pantallas de las secciones (cada una en su fase), 
   3. Un aviso o KPI que lleva a una sección que el rol no ve se muestra sin enlace. No pasa con los cinco perfiles demo.
   4. «Sucursales con observaciones» abre `/portal/sucursales?k=observaciones`; Mis sucursales aplica ese filtro en la fase 3.
   5. En la vista cliente del admin, el saludo usa el nombre del admin (el prototipo muestra a Sofía). Se prueba en la fase 23, con el selector de cliente.
+     **Decidido al aprobar:** el saludo no usa el nombre del admin, sino uno neutro con el del cliente (p. ej. «Portal de Puma»), para que quede claro que no es su cuenta. Se corrige en la fase 23 (ver §0.5).
   6. La tarjeta con plan de garantía está hecha, pero el demo no tiene plan (`GARANTIA = null`, como el prototipo): solo se vio el estado «Sin plan».
+
+### 0.9 Estado de la fase 3 (29-11-2026): Mis sucursales, esperando aprobación
+- `app/portal/sucursales/page.tsx` (lectura en el servidor) + `components/portal/sucursales/MisSucursales.tsx`. Capa de datos: `clientes.obtenerCliente`, `clientes.obtenerGarantia`, `sucursales.listarSucursales` y `visitas.listarVisitas` (completadas, solo si la cuenta tiene `vis`), siempre filtrados por cliente y alcance. `nombreLocal` pasa a `lib/datos/reglas/texto.ts` (lo usan el dashboard y Mis sucursales).
+- Lo que trae: encabezado, 4 KPIs que filtran, buscador con atajo `/`, filtros (ubicación, región, comuna y marca si hay más de una) con chips y «Limpiar todo», orden, vista tarjetas/tabla (bajo 820 px siempre tarjetas), paginación 10/20/50, estado vacío y panel de detalle (anterior/siguiente, flechas, Tab atrapado, Escape devuelve el foco, enlaces a la última visita, visitas anteriores, «Ver sus visitas» y «Reportar problema»).
+- URL: `?k=` activa un KPI (lo usa «Sucursales con observaciones» del dashboard; un valor desconocido se ignora) e `?id=` abre el detalle (una sucursal fuera del alcance o inexistente no abre nada).
+- Verificación: typecheck, lint y build en verde; con Sofía, 22 de 22 pasos dan lo mismo que el prototipo (KPIs, filtros, chips, búsqueda, vacío, orden, paginación, panel y su navegación); 17 pruebas de teclado; los cinco perfiles revisados (abajo); matriz de 151 combinaciones sin errores de consola ni scroll horizontal (salvo `/dev/componentes`, que no existe en producción).
+- Perfiles: Sofía ve las 27; Rodrigo, sus 13 de regiones; el jefe de tienda y la cuenta de local entran directo a Mis sucursales y ven solo su tienda, con «Reportar problema» y «Ver sus visitas» (los dos roles tienen `tk` y `vis`). Ninguno abre por `?id=` una sucursal que no es suya.
+- Diferencias con el prototipo:
+  1. Singular cuando hay una sola sucursal o un solo mall («1 sucursal de Puma, en 1 mall…», «de 1 sucursal»). El prototipo siempre tiene varias y dice «sucursales» y «malls».
+  2. El panel oculta «Última visita» y «Visitas anteriores», y el botón «Ver sus visitas», si la cuenta no tiene `vis`; «Reportar problema» se oculta sin `tk`. No pasa con los cinco perfiles demo.
+  3. Abrir una sucursal deja `?id=` en la URL (se puede compartir o recargar) y quita `?k=`; el prototipo no cambia la URL.
+  4. «Reportar problema» lleva a `/portal/tickets?nueva=<id>` y «Ver sus visitas» a `/portal/visitas?sucursal=<id>`; esas pantallas llegan en las fases 5 y 4, y hasta entonces muestran «Esta sección llega en su fase».
+  5. Para el jefe de tienda y la cuenta de local, con una sola tienda, los KPIs, filtros, orden y paginación siguen ahí aunque aporten poco, igual que el prototipo. Si prefieres, se puede abrir el detalle directo o esconder la barra cuando hay una sola sucursal.
 
 ### 0.5 Orden de las fases siguientes (una por sección, con aprobación al cerrar cada una)
 **Cliente:** 2 Dashboard · 3 Mis sucursales · 4 Visitas y su detalle · 5 Tickets · 6 Trabajos planificados · 7 Cotizaciones y despachos · 8 Credenciales de locales · 9 Mi perfil · 10 Notificaciones.
 **Admin:** 11 Dashboard · 12 Visitas · 13 Tickets · 14 Trabajos planificados · 15 Problemas · 16 Cotizaciones y despachos · 17 Clientes · 18 Sucursales · 19 Malls · 20 Cuentas del portal · 21 Mi cuenta · 22 Notificaciones · 23 Vista cliente.
+
+Pendientes anotados para fases futuras:
+- **Fase 23 (Vista cliente):** junto con el selector de cliente, el saludo del dashboard en la vista cliente deja de usar el nombre del admin y pasa a uno neutro con el nombre del cliente, p. ej. «Portal de Puma» (diferencia 5 de la fase 2, decidido el 29-11-2026).
 
 Cada fase se compara contra `portal-cliente.html` (pantallas, textos, filtros, acciones, validaciones y mensajes), se prueba en 1440, 1024 y 390 px sin errores de consola ni scroll horizontal, y cierra con la lista de diferencias, aunque sean mínimas. La tabla de fases de §8 queda para la etapa de datos.
 
