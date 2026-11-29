@@ -1,0 +1,32 @@
+/* Estilos del login de la fase 1 (sacados de app/estilos/app.css al restaurar el login original). */
+.lg-form{display:grid;gap:14px}
+.lg-form .btn-pri{width:100%;padding:11px 14px}
+.lg-form .btn-pri:disabled{opacity:.6;cursor:default}
+.lg-row{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;font-size:13px}
+.lg-check{display:flex;align-items:center;gap:8px;cursor:pointer;color:var(--ink)}
+.lg-check input{width:16px;height:16px;accent-color:var(--purple)}
+.lg-link{border:0;background:none;padding:0;color:var(--purple);font-weight:600;font-size:13px;cursor:pointer;text-decoration:none}
+.lg-link:hover{text-decoration:underline}
+.lg-err{margin:0;padding:10px 12px;border-radius:10px;background:var(--red-soft);color:var(--red);font-size:13px}
+.lg-ok{display:grid;gap:10px;padding:14px 16px;border-radius:12px;background:var(--green-soft);color:var(--green);font-size:13.5px}
+.lg-ok b{font-weight:600;color:var(--ink)}
+.lg-ok p{margin:0;color:var(--ink)}
+.lg-back{display:inline-flex;align-items:center;gap:6px;margin-top:14px}
+.lg-foot{margin:18px 0 0;text-align:center;color:var(--muted);font-size:12px}
+.lg-foot b{font-weight:500;color:var(--ink)}
+.lg-demo{margin-top:22px;padding-top:16px;border-top:1px solid var(--line)}
+.lg-demo h2{font:600 13px var(--f-outfit),sans-serif;margin:0 0 2px;color:var(--ink)}
+.lg-demo>p{margin:0 0 10px;color:var(--muted);font-size:12px}
+.lg-demo ul{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:minmax(0,1fr);gap:4px}
+.lg-demo li form{margin:0}
+.lg-demo li button{display:flex;align-items:center;gap:10px;width:100%;border:1px solid transparent;background:none;border-radius:10px;padding:7px 8px;text-align:left;cursor:pointer}
+.lg-demo li button:hover{background:var(--canvas);border-color:var(--line)}
+.lg-demo li div{min-width:0;flex:1}
+.lg-demo li b{display:block;font-weight:600;font-size:13px}
+.lg-demo li small{display:block;color:var(--muted);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.lg-demo li code{flex:none;max-width:42%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px;color:var(--muted);background:var(--canvas);border-radius:5px;padding:1px 5px}
+.lg-aviso{position:fixed;top:0;left:0;right:0;z-index:95;background:var(--amber-soft);color:var(--amber);border-bottom:1px solid #F1D9A6;text-align:center;font-size:13px;font-weight:600;padding:9px 16px}
+.lg-tag{font-size:11px;font-weight:700;color:var(--amber);background:var(--amber-soft);border-radius:6px;padding:2px 8px;white-space:nowrap}
+@media (max-width:640px){
+  .lg-demo li code{display:none}
+}

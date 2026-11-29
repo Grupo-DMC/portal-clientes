@@ -100,7 +100,7 @@ export function CampoClave({ id, name, valor, onCambio, autoComplete, error }: {
   );
 }
 
-const REGLAS: [keyof ReturnType<typeof evaluarClave>["reglas"], string][] = [
+export const REGLAS: [keyof ReturnType<typeof evaluarClave>["reglas"], string][] = [
   ["len", "Al menos 8 caracteres"],
   ["may", "Una mayúscula"],
   ["num", "Un número"],

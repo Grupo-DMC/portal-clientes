@@ -1,7 +1,7 @@
 "use server";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
-import { getRepos } from "@/lib/datos";
+import { getRepos, usandoDemo } from "@/lib/datos";
 import { inicioCliente } from "@/lib/datos/reglas/permisos";
 import { correoValido, evaluarClave } from "@/lib/datos/reglas/texto";
 import { inicioEquipo } from "@/lib/mantenimiento";
@@ -17,6 +17,9 @@ export interface EstadoLogin {
   campos?: { identificador?: string; clave?: string };
 }
 
+/** Respuesta del login: «done» con la ruta de inicio, o el error a mostrar. */
+export type ResultadoLogin = { step: "done"; to: string } | ({ step: "error" } & EstadoLogin);
+
 const GENERICO = "Correo, usuario o contraseña incorrectos.";
 
 async function abrirSesion(cuentaId: string, recordar: boolean): Promise<string> {
@@ -25,6 +28,7 @@ async function abrirSesion(cuentaId: string, recordar: boolean): Promise<string>
   if (!info) throw new Error("Cuenta demo inexistente");
   const ua = (await headers()).get("user-agent");
   const sesionId = await repos.sesiones.crearSesion(cuentaId, describirDispositivo(ua));
+  // «Mantener sesión»: cookie persistente de 14 días. Sin marcar: cookie de navegador (se borra al cerrarlo; vence a las 8 h).
   await setSession({ k: info.cuenta.tipo === "admin" ? "panel" : "portal", id: info.cuenta.correo, d: cuentaId, s: sesionId }, recordar);
   await repos.auditoria.registrar({ cuentaId, accion: "LOGIN", entidad: "cuenta", entidadId: cuentaId, detalle: "Ingreso al portal (demo)" });
   if (info.cuenta.tipo === "admin") return inicioEquipo();
@@ -37,29 +41,30 @@ function mensajeEstado(estado: string): string | null {
   return null;
 }
 
-export async function entrar(_prev: EstadoLogin, fd: FormData): Promise<EstadoLogin> {
-  const identificador = String(fd.get("identificador") ?? "").trim();
-  const clave = String(fd.get("clave") ?? "");
+/** Login con correo o usuario (las cuentas de local entran con usuario). */
+export async function ingresar(datos: { identificador: string; clave: string; recordar: boolean }): Promise<ResultadoLogin> {
+  const identificador = String(datos.identificador ?? "").trim();
+  const clave = String(datos.clave ?? "");
   const campos: EstadoLogin["campos"] = {};
-  if (!identificador) campos.identificador = "Escribe tu correo o tu usuario.";
-  if (!clave) campos.clave = "Escribe tu contraseña.";
-  if (campos.identificador || campos.clave) return { campos };
+  if (!identificador) campos.identificador = "Ingresa tu correo o usuario.";
+  if (!clave) campos.clave = "Ingresa tu contraseña.";
+  if (campos.identificador || campos.clave) return { step: "error", campos };
 
   const repos = getRepos();
   const cuenta = await repos.cuentas.buscarParaLogin(identificador);
-  if (!cuenta) return { error: GENERICO };
+  if (!cuenta) return { step: "error", error: GENERICO };
   const info = await repos.cuentas.cuentaDeSesion(cuenta.id);
   const aviso = info ? mensajeEstado(info.estado) : GENERICO;
-  if (aviso) return { error: aviso };
-  redirect(await abrirSesion(cuenta.id, fd.get("recordar") === "on"));
+  if (aviso) return { step: "error", error: aviso };
+  return { step: "done", to: await abrirSesion(cuenta.id, datos.recordar === true) };
 }
 
-/** «Entrar como» del login demo. */
-export async function entrarComo(fd: FormData): Promise<void> {
-  const id = String(fd.get("cuenta") ?? "");
+/** «Entrar como» del login demo. Solo existe con DATA_SOURCE=demo. */
+export async function entrarComo(datos: { cuenta: string; recordar: boolean }): Promise<ResultadoLogin> {
+  if (!usandoDemo()) return { step: "error", error: GENERICO };
   const demo = await getRepos().cuentas.listarCuentasDemo();
-  if (!demo.some((c) => c.id === id)) redirect("/login");
-  redirect(await abrirSesion(id, false));
+  if (!demo.some((c) => c.id === datos.cuenta)) return { step: "error", error: GENERICO };
+  return { step: "done", to: await abrirSesion(datos.cuenta, datos.recordar === true) };
 }
 
 export async function salir(): Promise<void> {
@@ -70,7 +75,7 @@ export async function salir(): Promise<void> {
     if (ses.d) await repos.auditoria.registrar({ cuentaId: ses.d, accion: "LOGOUT", entidad: "cuenta", entidadId: ses.d, detalle: "Cerró sesión" });
   }
   await clearSession();
-  redirect("/login");
+  redirect("/login?salio=1");
 }
 
 // ── ¿Olvidaste tu contraseña? ───────────────────────────────────────────────
@@ -82,8 +87,8 @@ export interface EstadoRecuperar {
   enlaceDemo?: string | null;
 }
 
-export async function pedirRestablecer(_prev: EstadoRecuperar, fd: FormData): Promise<EstadoRecuperar> {
-  const correo = String(fd.get("correo") ?? "").trim();
+export async function solicitarRestablecer(datos: { correo: string }): Promise<EstadoRecuperar> {
+  const correo = String(datos.correo ?? "").trim().toLowerCase();
   if (!correoValido(correo)) return { error: "Revisa el formato del correo." };
   const { token } = await getRepos().cuentas.pedirRestablecer(correo);
   // Mismo mensaje exista o no la cuenta.
