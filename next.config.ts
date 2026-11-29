@@ -22,9 +22,17 @@ const nextConfig: NextConfig = {
   // DATA_SOURCE) construye en otra carpeta (NEXT_DIST_DIR) para no pisar el
   // `.next` de quien esté corriendo `npm run dev`.
   distDir: process.env.NEXT_DIST_DIR || ".next",
+  // Las páginas «*.dev.tsx» (p. ej. /dev/componentes) solo existen con `next dev`:
+  // en el build de producción esa extensión no se reconoce y la ruta no se genera.
+  pageExtensions: isDev ? ["dev.tsx", "tsx", "ts", "jsx", "js"] : ["tsx", "ts", "jsx", "js"],
   serverExternalPackages: ["mssql", "tedious"],
   // El PDF del acta lee el logo y la tipografía Inter del disco.
-  outputFileTracingIncludes: { "/api/visita/acta/[folio]": ["./public/DMC-logo.png", "./public/fonts/*.ttf"] },
+  outputFileTracingIncludes: {
+    // Datos demo (lib/datos/demo/almacen.ts los lee del disco al arrancar).
+    "/*": ["./lib/datos/demo/prototipo.json"],
+    "/api/portal/visitas/[folio]/acta": ["./public/DMC-logo.png", "./public/fonts/*.ttf"],
+    "/api/panel/visitas/[folio]/acta": ["./public/DMC-logo.png", "./public/fonts/*.ttf"],
+  },
   poweredByHeader: false,
   async headers() {
     return [

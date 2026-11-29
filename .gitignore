@@ -69,6 +69,8 @@ id_ecdsa*
 !supabase/migrations/*.sql
 # Migraciones del esquema (formato de sys_tecnicos): se versionan. Sin datos de clientes.
 !sql/migracion-*.sql
+!sql/consulta-*.sql
+!sql/semillas-*.sql
 *.dump
 *.bak
 *.backup
@@ -110,6 +112,8 @@ bower_components/
 # =====================================================
 .next/
 /.next-e2e/
+# Builds en otra carpeta (NEXT_DIST_DIR): verificación, mantenimiento…
+/.next-*/
 out/
 build/
 dist/
@@ -206,3 +210,8 @@ CLAUDE.local.md
 *.7z
 *.tar
 *.gz
+
+# Resultados de consultas a la BD (datos reales): nunca al repo
+sincronizacion.txt
+esquemas.txt
+*.resultado.txt

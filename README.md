@@ -35,6 +35,35 @@ npm run dev
 
 Abre <http://localhost:3000>.
 
+## Modo demo (etapa actual)
+
+Mientras se construye lo visual y las funciones (plan: `docs/PLAN_PORTAL_PROTOTIPO.md`, §0), la app
+funciona con **datos demo**: los mismos clientes, sucursales, malls, técnicos, folios y fechas del
+prototipo `portal-cliente.html`, en la memoria del servidor. No lee ni escribe la base de datos.
+
+```bash
+# .env.development
+DATA_SOURCE=demo
+DEMO_PERMITIDO=true      # obligatoria: sin ella la app no arranca
+# DEMO_HOY=2026-11-25    # opcional: «hoy» del demo (todas las fechas se desplazan juntas)
+```
+
+- **Se entra con cualquier contraseña.** Por eso el demo exige `DEMO_PERMITIDO=true` y, fuera de
+  `localhost`, el login muestra fijo «Entorno de demostración: no usar datos reales». Nunca lo actives
+  en un entorno con datos reales.
+- Cuentas demo (en el login, «Entrar como»): Harold Peralta (admin), Sofía Ayala (administradora de
+  Puma), Rodrigo Pizarro (jefe de zona), Camila Ortiz (jefe de tienda) y la cuenta de local
+  `puma.mall.paseo.valdivia`. Los permisos por rol y por sucursales se aplican en el servidor.
+- Lo que se crea o edita queda en memoria y lo ven todas las vistas. El admin tiene **«Reiniciar datos
+  demo»** en la barra lateral.
+- **La memoria es por instancia del servidor.** En local (`npm run dev` / `npm start`) hay una sola.
+  En Vercel cada instancia tiene la suya y cada despliegue la reinicia: dos pestañas pueden ver datos
+  distintos. Para mostrar el demo, úsalo en local o en un preview con una sola instancia.
+- Los datos salen de `lib/datos/demo/prototipo.json`, generado desde el prototipo con
+  `scripts/demo/extraer-datos-prototipo.mjs` (ver el encabezado del script).
+- `/dev/componentes` muestra los componentes compartidos. Solo existe con `npm run dev`: no entra al
+  build de producción (`pageExtensions`, en `next.config.ts`).
+
 ## Variables de entorno
 
 La lista completa, con un comentario por variable, está en [`.env.example`](.env.example) (único
