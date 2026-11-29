@@ -79,3 +79,7 @@
 .dev-fila{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
 .dev-card{padding:16px}
 .dev-g2{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px}
+
+/* ---------- Dashboard del cliente ---------- */
+/* «Requiere atención» sin permiso para la sección: se muestra igual, sin enlace. */
+.pc-att li .pc-att-i{display:flex;gap:10px;align-items:flex-start;padding:8px 10px;margin:0 -10px}

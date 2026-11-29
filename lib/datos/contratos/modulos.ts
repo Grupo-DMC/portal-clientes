@@ -22,6 +22,16 @@ export interface Cliente {
   logo: string | null;
 }
 
+/** Plan de garantía vigente del cliente (prototipo: GARANTIA). null = sin plan registrado. */
+export interface Garantia {
+  nombre: string;
+  inicio: Fecha;
+  fin: Fecha;
+  cobertura: string;
+  /** Sucursales que cubre el plan. */
+  sucursales: number;
+}
+
 // ── Sucursales ──────────────────────────────────────────────────────────────
 export type EstadoSucursal = "operativa" | "observaciones" | "inactiva";
 export interface Sucursal {

@@ -1,10 +1,12 @@
 import "server-only";
 import { randomBytes, randomUUID } from "node:crypto";
 import type { Contexto, Permiso } from "../contratos/comun";
-import type { Cliente, CuentaDemo, CuentaPortal } from "../contratos/modulos";
+import type { Cliente, CuentaDemo, CuentaPortal, EstadoSucursal, EstadoVisita, Sucursal, Visita } from "../contratos/modulos";
 import { pendiente, SinPermiso } from "../errores";
 import type { Repos } from "../repos";
 import { aFecha, aFechaHora } from "../reglas/fechas";
+import { rutParaMostrar } from "../reglas/rut";
+import { credencialesOcultas } from "../reglas/texto";
 import { evaluarClave } from "../reglas/texto";
 import { almacen, reiniciarAlmacen, type Crudo } from "./almacen";
 
@@ -77,6 +79,83 @@ const visible = (ctx: Contexto, x: Crudo) => deSuCliente(ctx, x) && enSuAlcance(
 
 const vigente = (t: Crudo) => ["ingresado", "asignado", "visita"].includes(t.estado);
 
+
+// ── Sucursales y visitas del portal ─────────────────────────────────────────
+// Puma (el cliente del prototipo) tiene sus propias sucursales, visitas y
+// tickets en el portal (SUCURSALES, VIS_ALL, TICKETS); el resto de los clientes
+// sale de los datos del admin (SUC_ADM, VIS_ADM, TK_OTROS). Ambos se entregan
+// con los ids del admin (s…), que son los del alcance de las cuentas.
+
+const ESTADO_ADM: Record<string, EstadoSucursal> = { activa: "operativa", observaciones: "observaciones", inactiva: "inactiva" };
+
+function ticketsDeSucursales(cli: string): Map<string, { abiertos: number; alta: number }> {
+  const m = new Map<string, { abiertos: number; alta: number }>();
+  for (const t of [...d().TICKETS, ...d().TK_OTROS] as Crudo[]) {
+    if (t.cli !== cli || !vigente(t) || !t.sa) continue;
+    const x = m.get(t.sa) ?? { abiertos: 0, alta: 0 };
+    x.abiertos++;
+    if (t.pri === "alta" || t.pri === "critica") x.alta++;
+    m.set(t.sa, x);
+  }
+  return m;
+}
+
+function sucursalesDelCliente(ctx: Contexto): Sucursal[] {
+  const x = d();
+  const cli = ctx.clienteId;
+  if (!cli) return [];
+  const tk = ticketsDeSucursales(cli);
+  const fila = (s: Crudo, id: string, estado: EstadoSucursal, ultima: Date | null): Sucursal => ({
+    id,
+    clienteId: cli,
+    nombre: s.nombre,
+    marca: s.marca,
+    codigo: s.codigo ?? "",
+    mall: s.mall ?? null,
+    comuna: s.comuna,
+    region: x.REGION[s.comuna] ?? "—",
+    estado,
+    ultimaVisita: ultima ? aFecha(ultima) : null,
+    ticketsAbiertos: tk.get(id)?.abiertos ?? 0,
+    ticketsAlta: tk.get(id)?.alta ?? 0,
+  });
+  const lista =
+    cli === x.PUMA_ID
+      ? (x.SUCURSALES as Crudo[]).map((s) => fila(s, x.$saDe.get(s.id), s.estado, s.ultima ?? null))
+      : (x.SUC_ADM as Crudo[]).filter((s) => s.cli === cli).map((s) => fila(s, s.id, ESTADO_ADM[s.estado] ?? "operativa", s.ult ?? null));
+  return lista.filter((s) => s.id && enSuAlcance(ctx, s.id));
+}
+
+function visitaDto(ctx: Contexto, v: Crudo): Visita {
+  const f = v.firma;
+  return {
+    folio: v.folio,
+    sucursalId: v.sa,
+    clienteId: v.cli,
+    fecha: aFecha(v.fecha),
+    inicio: v.ini ?? 0,
+    termino: v.fin ?? 0,
+    motivo: v.motivo,
+    tecnico: { id: v.tec?.id ?? "", nombre: v.tec?.n ?? "" },
+    ayudante: v.ay ? { id: v.ay.id, nombre: v.ay.n } : null,
+    trabajos: v.trabajos ?? [],
+    problemas: (v.prob ?? []).map((p: Crudo) => ({ tipo: p.tipo ?? String(p), estado: p.estado ?? "abierto" })),
+    firma: f ? { nombre: f.nombre, cargo: f.cargo, rut: rutParaMostrar({ completo: f.rutFull ?? null, enmascarado: f.rut }, ctx.rutCompleto) } : null,
+    fotos: v.fotos ?? 0,
+    videos: v.videos ?? 0,
+    notas: credencialesOcultas(v.notas ?? ""),
+    estado: v.estado as EstadoVisita,
+  };
+}
+
+function visitasDelCliente(ctx: Contexto): Crudo[] {
+  const x = d();
+  const cli = ctx.clienteId;
+  if (!cli) return [];
+  const crudas: Crudo[] = cli === x.PUMA_ID ? x.VIS_ALL : (x.VIS_ADM as Crudo[]).filter((v) => v.cli === cli).map((v) => ({ ...v, sa: v.suc }));
+  return crudas.filter((v) => v.cli === cli && enSuAlcance(ctx, v.sa));
+}
+
 function clienteDto(c: Crudo): Cliente {
   return {
     id: c.id,
@@ -107,6 +186,12 @@ export function reposDemo(): Repos {
         const c = d().CLIENTES_ADM.find((x: Crudo) => x.id === ctx.clienteId);
         return c ? clienteDto(c) : null;
       },
+      async obtenerGarantia(ctx) {
+        // Solo Puma tiene la garantía del prototipo (null: «Sin plan de garantía registrado»).
+        const g = ctx.clienteId === d().PUMA_ID ? d().GARANTIA : null;
+        if (!g) return null;
+        return { nombre: g.nombre, inicio: String(g.inicio).slice(0, 10), fin: String(g.fin).slice(0, 10), cobertura: g.cobertura, sucursales: g.sucursales };
+      },
       listarClientes: async () => pendiente("listarClientes", 17),
       detalleCliente: async () => pendiente("detalleCliente", 17),
       crearCliente: async () => pendiente("crearCliente", 17),
@@ -117,7 +202,9 @@ export function reposDemo(): Repos {
       quitarLogoCliente: async () => pendiente("quitarLogoCliente", 17),
     },
     sucursales: {
-      listarSucursales: async () => pendiente("listarSucursales", 3),
+      async listarSucursales(ctx) {
+        return sucursalesDelCliente(ctx);
+      },
       detalleSucursal: async () => pendiente("detalleSucursal", 3),
       crearSucursal: async () => pendiente("crearSucursal", 18),
       actualizarSucursal: async () => pendiente("actualizarSucursal", 18),
@@ -132,7 +219,13 @@ export function reposDemo(): Repos {
       activarMall: async () => pendiente("activarMall", 19),
     },
     visitas: {
-      listarVisitas: async () => pendiente("listarVisitas", 4),
+      async listarVisitas(ctx, filtros = {}) {
+        // Fase 2: el dashboard usa año y sucursal; los demás filtros llegan con Visitas (fase 4).
+        return visitasDelCliente(ctx)
+          .filter((v) => (filtros.anio == null || v.fecha.getFullYear() === filtros.anio) && (!filtros.sucursal || v.sa === filtros.sucursal) && (!filtros.estado || v.estado === filtros.estado))
+          .sort((a, b) => +a.fecha - +b.fecha)
+          .map((v) => visitaDto(ctx, v));
+      },
       detalleVisita: async () => pendiente("detalleVisita", 4),
       listarEvidencia: async () => pendiente("listarEvidencia", 4),
     },

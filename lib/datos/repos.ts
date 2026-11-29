@@ -23,6 +23,7 @@ import type {
   Despacho,
   EstadoProblema,
   EventoAuditoria,
+  Garantia,
   Mall,
   Notificacion,
   Perfil,
@@ -39,6 +40,8 @@ import type {
 export interface ClientesRepo {
   /** Cliente de la sesión (cabecera del portal y tarjeta de la barra lateral). */
   obtenerCliente(ctx: Contexto): Promise<Cliente | null>;
+  /** Plan de garantía del cliente de la sesión; null = sin plan registrado. */
+  obtenerGarantia(ctx: Contexto): Promise<Garantia | null>;
   listarClientes(ctx: Contexto): Promise<Cliente[]>;
   detalleCliente(ctx: Contexto, id: string): Promise<Cliente | null>;
   crearCliente(ctx: Contexto, datos: Record<string, unknown>): Promise<Resultado<{ id: string }>>;

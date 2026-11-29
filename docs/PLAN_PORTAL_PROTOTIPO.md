@@ -120,6 +120,17 @@ Lo que la fase 1 no trae: las pantallas de las secciones (cada una en su fase), 
 - Contratos: `lib/datos/contratos/comun.ts` y `modulos.ts`, en vez de un archivo por módulo. Repos: los 14 del plan más `NavegacionRepo` (contadores de la barra lateral) y `DemoRepo` (reinicio).
 - Verificación: typecheck y lint en verde; 151 combinaciones (ruta × perfil × 1440/1024/390 px) sin errores de consola ni scroll horizontal; 20 pruebas de teclado y accesibilidad; build de producción sin `/dev/componentes`; sin `DEMO_PERMITIDO` el servidor no arranca; aviso de demostración fuera de localhost.
 
+### 0.8 Estado de la fase 2 (29-11-2026): Dashboard del cliente, esperando aprobación
+- `app/portal/page.tsx` (lectura en el servidor) + `components/portal/dashboard/{Dashboard,Graficos}.tsx`. Capa de datos: `clientes.obtenerGarantia`, `sucursales.listarSucursales` y `visitas.listarVisitas` (año, sucursal y estado; el resto de filtros llega en la fase 4), siempre filtrados por cliente y alcance.
+- Verificación: typecheck, lint y build en verde; con Sofía, los 11 bloques del dashboard calzan texto a texto con el prototipo y 12 de 15 interacciones dan lo mismo (las 3 restantes, abajo); Rodrigo ve solo sus 13 sucursales de regiones; jefe de tienda y cuenta de local no tienen dashboard (van a Mis sucursales); matriz de 151 combinaciones y 20 pruebas de teclado sin errores.
+- Diferencias con el prototipo:
+  1. «Ver N sucursales más» se oculta mientras hay búsqueda. En el prototipo queda visible con el número viejo y no hace nada (su CSS `display:block` le gana al atributo `hidden`).
+  2. Todo se calcula con las sucursales y visitas del alcance de la cuenta. El prototipo tiene un solo usuario y un `POR_MES` fijo; para Sofía da exactamente lo mismo.
+  3. Un aviso o KPI que lleva a una sección que el rol no ve se muestra sin enlace. No pasa con los cinco perfiles demo.
+  4. «Sucursales con observaciones» abre `/portal/sucursales?k=observaciones`; Mis sucursales aplica ese filtro en la fase 3.
+  5. En la vista cliente del admin, el saludo usa el nombre del admin (el prototipo muestra a Sofía). Se prueba en la fase 23, con el selector de cliente.
+  6. La tarjeta con plan de garantía está hecha, pero el demo no tiene plan (`GARANTIA = null`, como el prototipo): solo se vio el estado «Sin plan».
+
 ### 0.5 Orden de las fases siguientes (una por sección, con aprobación al cerrar cada una)
 **Cliente:** 2 Dashboard · 3 Mis sucursales · 4 Visitas y su detalle · 5 Tickets · 6 Trabajos planificados · 7 Cotizaciones y despachos · 8 Credenciales de locales · 9 Mi perfil · 10 Notificaciones.
 **Admin:** 11 Dashboard · 12 Visitas · 13 Tickets · 14 Trabajos planificados · 15 Problemas · 16 Cotizaciones y despachos · 17 Clientes · 18 Sucursales · 19 Malls · 20 Cuentas del portal · 21 Mi cuenta · 22 Notificaciones · 23 Vista cliente.
