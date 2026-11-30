@@ -1,4 +1,5 @@
-import { getRepos } from "@/lib/datos";
+import { getRepos, usandoDemo } from "@/lib/datos";
+import { leerFirmaTienda, leerFotos } from "@/lib/datos/sql/archivos";
 import { fotoMuestra, firmaMuestra } from "@/lib/datos/demo/muestras";
 import { hhmm } from "@/lib/datos/reglas/fechas";
 import { nombreLocal } from "@/lib/datos/reglas/texto";
@@ -30,9 +31,21 @@ export async function GET(_req: Request, { params }: { params: Promise<{ folio: 
     if (!s || !cliente) return respuestaNoEncontrada();
     const local = nombreLocal(s.nombre, cliente.marcas);
     const [y, m, d] = v.fecha.split("-");
-    const fotos = await Promise.all(Array.from({ length: v.fotos }, async (_, i) => ({ bytes: await fotoMuestra(v.folio, i + 1, local), mime: "image/jpeg", etiqueta: `Foto ${i + 1}` })));
+    // Demo: imágenes de muestra. Datos reales: los archivos de la visita, ya acotados a este cliente y su alcance.
+    const demo = usandoDemo();
+    const fotos = demo
+      ? await Promise.all(Array.from({ length: v.fotos }, async (_, i) => ({ bytes: await fotoMuestra(v.folio, i + 1, local), mime: "image/jpeg", etiqueta: `Foto ${i + 1}` })))
+      : (await leerFotos(ctx, v.folio)).map((f, i) => ({ bytes: new Uint8Array(f.bytes), mime: f.mime, etiqueta: f.etiqueta || `Foto ${i + 1}` }));
+    const firmaReal = !demo && v.firma ? await leerFirmaTienda(ctx, v.folio) : null;
     const firma = v.firma
-      ? { nombre: v.firma.nombre, rut: v.firma.rut, firmadoEn: `${d}-${m}-${y} ${hhmm(v.termino)}`, imagen: { bytes: await firmaMuestra(v.folio), mime: "image/png" } }
+      ? demo
+        ? { nombre: v.firma.nombre, rut: v.firma.rut, firmadoEn: `${d}-${m}-${y} ${hhmm(v.termino)}`, imagen: { bytes: await firmaMuestra(v.folio), mime: "image/png" } }
+        : {
+            nombre: v.firma.nombre,
+            rut: v.firma.rut,
+            firmadoEn: firmaReal ? `${firmaReal.firmadoEn.slice(8, 10)}-${firmaReal.firmadoEn.slice(5, 7)}-${firmaReal.firmadoEn.slice(0, 4)} ${firmaReal.firmadoEn.slice(11, 16)}` : `${d}-${m}-${y} ${hhmm(v.termino)}`,
+            imagen: firmaReal ? { bytes: new Uint8Array(firmaReal.bytes), mime: firmaReal.mime } : null,
+          }
       : null;
 
     const pdf = await generarPdfActa({

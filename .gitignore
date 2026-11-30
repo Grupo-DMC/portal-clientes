@@ -215,3 +215,6 @@ CLAUDE.local.md
 sincronizacion.txt
 esquemas.txt
 *.resultado.txt
+
+# Verificación del multicliente (solo lectura, sin datos)
+!sql/verificar.sql

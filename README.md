@@ -9,6 +9,9 @@ Sistema de gestión de clientes. **Todo sale de DMC_Core** (SQL Server): no hay 
 
 Además expone `GET /api/archivo/:tipo/:id` (foto, video o firma de una visita del cliente de la sesión, con `Range`).
 
+**Datos reales y multicliente** (`DATA_SOURCE=sql`): cómo se aísla cada cliente, el mapeo portal → base y qué falta están en
+[`docs/DATOS_REALES.md`](docs/DATOS_REALES.md); los scripts de base de datos y su orden, en [`sql/LEEME.md`](sql/LEEME.md).
+
 ## Stack
 
 - [Next.js 16](https://nextjs.org) (App Router) + React 19 + TypeScript

@@ -54,6 +54,7 @@ class PoolConReinicio extends sql.ConnectionPool {
 
 let poolPromesa: Promise<sql.ConnectionPool> | null = null;
 let poolEscrituraPromesa: Promise<sql.ConnectionPool> | null = null;
+let poolPortalEscrituraPromesa: Promise<sql.ConnectionPool> | null = null;
 
 /**
  * Pool aparte, SOLO para las cuentas (lib/server/cuentas.ts):
@@ -83,6 +84,36 @@ export function getPoolEscritura(): Promise<sql.ConnectionPool> {
       });
   }
   return poolEscrituraPromesa;
+}
+
+/**
+ * Pool de ESCRITURA de los datos del portal (lib/data/contexto.ts): notificaciones,
+ * trabajos, cuentas, sesiones. A diferencia de getPoolEscritura, entrega cada
+ * conexión recién reiniciada (como getPool) porque aquí SÍ se fija el
+ * session_context del cliente (@read_only = 1) y no puede quedar el de otro.
+ * Sin ApplicationIntent=ReadOnly: escribe en la réplica principal.
+ */
+export function getPoolPortalEscritura(): Promise<sql.ConnectionPool> {
+  if (!poolPortalEscrituraPromesa) {
+    const base = getSqlConfig();
+    poolPortalEscrituraPromesa = new PoolConReinicio({
+      ...base,
+      options: { ...base.options, readOnlyIntent: false, appName: "sys_clientes-datos" },
+      pool: { ...base.pool, max: 3 },
+    })
+      .connect()
+      .then((pool) => {
+        pool.on("error", () => {
+          poolPortalEscrituraPromesa = null;
+        });
+        return pool;
+      })
+      .catch((err) => {
+        poolPortalEscrituraPromesa = null;
+        throw err;
+      });
+  }
+  return poolPortalEscrituraPromesa;
 }
 
 export function getPool(): Promise<sql.ConnectionPool> {

@@ -83,8 +83,24 @@ function aCuenta(tipo: TipoCuenta, f: FilaCuenta): Cuenta {
  */
 const puedeEntrarAlPanel = (c: Cuenta) => mantenimientoDmc() || c.roles.some((r) => (ROLES_PANEL as readonly string[]).includes(r));
 
+/**
+ * Pedido de la cuenta en ÁMBITO DE LOGIN: antes de iniciar sesión no se sabe de qué cliente es la
+ * cuenta, así que cada sentencia fija SESSION_CONTEXT('modo') = 'login' (migraciones 011 y 013), que
+ * solo abre las tablas de cuentas. Va con @read_only = 0 porque este pool no reinicia la conexión.
+ */
+class PedidoLogin {
+  constructor(private readonly req: sql.Request) {}
+  input(nombre: string, tipo: sql.ISqlType | (() => sql.ISqlType), valor: unknown): PedidoLogin {
+    this.req.input(nombre, tipo as sql.ISqlType, valor);
+    return this;
+  }
+  query<T>(texto: string) {
+    return this.req.query<T>(`EXEC sp_set_session_context @key = N'modo', @value = N'login', @read_only = 0;\n${texto}`);
+  }
+}
+
 async function pedido() {
-  return (await getPoolEscritura()).request();
+  return new PedidoLogin((await getPoolEscritura()).request());
 }
 
 const SELECT_EQUIPO = `SELECT u.id, u.email, u.nombre, u.password_hash, u.activo, u.debe_cambiar_password, u.sesion_version,

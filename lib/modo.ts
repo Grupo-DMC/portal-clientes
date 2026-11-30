@@ -1,5 +1,5 @@
 import "server-only";
-import { env } from "@/lib/env";
+import { env, exigirConexionSql } from "@/lib/env";
 
 // De dónde salen los datos de la app.
 //
@@ -7,8 +7,9 @@ import { env } from "@/lib/env";
 //                       En demo se entra con cualquier contraseña, así que
 //                       además exige DEMO_PERMITIDO=true: sin ella la app no
 //                       arranca (instrumentation.ts) ni atiende (layouts y API).
-//   DATA_SOURCE=sql   → DMC_Core. Todavía no tiene implementación en la capa
-//                       nueva (lib/datos): se agrega en la etapa de datos.
+//   DATA_SOURCE=sql   → DMC_Core (SQL Server), multicliente: lib/datos/sql. Exige las
+//                       variables DB_* y las migraciones 005 a 012 (sql/LEEME.md). Nunca
+//                       mezcla datos demo: lo que no tiene fuente real sale vacío.
 //
 // No hay valor por defecto: si falta, el error dice qué poner.
 
@@ -34,12 +35,15 @@ export function fuenteDatos(): FuenteDatos {
     return "demo";
   }
   if (valor === "sql") {
-    throw new ConfiguracionInvalida(
-      "DATA_SOURCE=sql todavía no está disponible: la implementación de SQL Server de la capa de datos se agrega en la etapa de datos. Usa DATA_SOURCE=demo con DEMO_PERMITIDO=true."
-    );
+    try {
+      exigirConexionSql();
+    } catch (e) {
+      throw new ConfiguracionInvalida(e instanceof Error ? e.message : String(e));
+    }
+    return "sql";
   }
   throw new ConfiguracionInvalida(
-    `Falta DATA_SOURCE (o tiene un valor inválido: «${valor ?? ""}»). En esta etapa usa DATA_SOURCE=demo con DEMO_PERMITIDO=true. Ver .env.example.`
+    `Falta DATA_SOURCE (o tiene un valor inválido: «${valor ?? ""}»). Usa DATA_SOURCE=sql (datos reales) o DATA_SOURCE=demo con DEMO_PERMITIDO=true (desarrollo). Ver .env.example.`
   );
 }
 

@@ -5,6 +5,8 @@ import { getRepos, usandoDemo } from "@/lib/datos";
 import { inicioCliente } from "@/lib/datos/reglas/permisos";
 import { correoValido, evaluarClave } from "@/lib/datos/reglas/texto";
 import { inicioEquipo } from "@/lib/mantenimiento";
+import { idCuentaCliente, idCuentaEquipo } from "@/lib/datos/sql/cuentas";
+import { bloqueadoPorIntentos, marcarAcceso, registrarIntento, verificarCredenciales } from "@/lib/server/cuentas";
 import { describirDispositivo } from "@/lib/server/dispositivo";
 import { clearSession, getSession, setSession } from "@/lib/server/session";
 
@@ -25,12 +27,12 @@ const GENERICO = "Correo, usuario o contraseña incorrectos.";
 async function abrirSesion(cuentaId: string, recordar: boolean): Promise<string> {
   const repos = getRepos();
   const info = await repos.cuentas.cuentaDeSesion(cuentaId);
-  if (!info) throw new Error("Cuenta demo inexistente");
+  if (!info) throw new Error("Cuenta inexistente");
   const ua = (await headers()).get("user-agent");
   const sesionId = await repos.sesiones.crearSesion(cuentaId, describirDispositivo(ua));
   // «Mantener sesión»: cookie persistente de 14 días. Sin marcar: cookie de navegador (se borra al cerrarlo; vence a las 8 h).
   await setSession({ k: info.cuenta.tipo === "admin" ? "panel" : "portal", id: info.cuenta.correo, d: cuentaId, s: sesionId }, recordar);
-  await repos.auditoria.registrar({ cuentaId, accion: "LOGIN", entidad: "cuenta", entidadId: cuentaId, detalle: "Ingreso al portal (demo)" });
+  await repos.auditoria.registrar({ cuentaId, accion: "LOGIN", entidad: "cuenta", entidadId: cuentaId, detalle: usandoDemo() ? "Ingreso al portal (demo)" : "Ingreso al portal" });
   if (info.cuenta.tipo === "admin") return inicioEquipo();
   return inicioCliente(info.permisos as never);
 }
@@ -41,6 +43,31 @@ function mensajeEstado(estado: string): string | null {
   return null;
 }
 
+/**
+ * Login con datos reales (DATA_SOURCE=sql): bcrypt contra DMC_Core, con el límite de intentos
+ * por correo e IP (seguridad.intento_login). El mensaje de error no dice si la cuenta existe.
+ */
+async function ingresarReal(identificador: string, clave: string, recordar: boolean): Promise<ResultadoLogin> {
+  const h = await headers();
+  const ip = (h.get("x-forwarded-for")?.split(",")[0] ?? "").trim().slice(0, 64) || null;
+  let email = identificador.toLowerCase();
+  if (!email.includes("@")) {
+    // Las cuentas de local entran con usuario: se resuelve a su correo.
+    const c = await getRepos().cuentas.buscarParaLogin(email);
+    if (c) email = c.correo.toLowerCase();
+  }
+  if (await bloqueadoPorIntentos(email, ip)) return { step: "error", error: "Demasiados intentos. Espera 15 minutos e inténtalo de nuevo." };
+  const cuenta = await verificarCredenciales(email, clave);
+  await registrarIntento(email, ip, cuenta !== null);
+  if (!cuenta) return { step: "error", error: GENERICO };
+  const cuentaId = cuenta.tipo === "equipo" ? idCuentaEquipo(cuenta.id) : idCuentaCliente(cuenta.id);
+  const info = await getRepos().cuentas.cuentaDeSesion(cuentaId);
+  const aviso = info ? mensajeEstado(info.estado) : GENERICO;
+  if (aviso) return { step: "error", error: aviso };
+  await marcarAcceso(cuenta.tipo, cuenta.id);
+  return { step: "done", to: await abrirSesion(cuentaId, recordar) };
+}
+
 /** Login con correo o usuario (las cuentas de local entran con usuario). */
 export async function ingresar(datos: { identificador: string; clave: string; recordar: boolean }): Promise<ResultadoLogin> {
   const identificador = String(datos.identificador ?? "").trim();
@@ -49,6 +76,8 @@ export async function ingresar(datos: { identificador: string; clave: string; re
   if (!identificador) campos.identificador = "Ingresa tu correo o usuario.";
   if (!clave) campos.clave = "Ingresa tu contraseña.";
   if (campos.identificador || campos.clave) return { step: "error", campos };
+
+  if (!usandoDemo()) return ingresarReal(identificador, clave, datos.recordar === true);
 
   const repos = getRepos();
   const cuenta = await repos.cuentas.buscarParaLogin(identificador);
@@ -90,6 +119,8 @@ export interface EstadoRecuperar {
 export async function solicitarRestablecer(datos: { correo: string }): Promise<EstadoRecuperar> {
   const correo = String(datos.correo ?? "").trim().toLowerCase();
   if (!correoValido(correo)) return { error: "Revisa el formato del correo." };
+  // Sin correo conectado no se puede entregar el enlace: se dice la verdad en vez de simular el envío.
+  if (!usandoDemo()) return { error: "El restablecimiento por correo todavía no está disponible. Pide a tu administrador una contraseña temporal." };
   const { token } = await getRepos().cuentas.pedirRestablecer(correo);
   // Mismo mensaje exista o no la cuenta.
   return { enviado: true, correo, enlaceDemo: token ? `/login/restablecer?t=${encodeURIComponent(token)}` : null };

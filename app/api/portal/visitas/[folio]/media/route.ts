@@ -1,4 +1,5 @@
-import { getRepos } from "@/lib/datos";
+import { getRepos, usandoDemo } from "@/lib/datos";
+import { leerFotos, leerVideos } from "@/lib/datos/sql/archivos";
 import { fotoMuestra, videoMuestra } from "@/lib/datos/demo/muestras";
 import { nombreLocal } from "@/lib/datos/reglas/texto";
 import { dispositionAdjunto, nombreZipMultimedia } from "@/lib/acta/nombres";
@@ -31,12 +32,24 @@ export async function GET(req: Request, { params }: { params: Promise<{ folio: s
   const lista = v.evidencia.filter((e) => e.tipo === (tipo === "fotos" ? "foto" : "video"));
   if (!lista.length) return respuestaNoEncontrada(tipo === "fotos" ? "La visita no tiene fotos." : "La visita no tiene videos.");
 
-  const entradas = lista.map((e, i) => ({
-    nombre: e.tipo === "foto" ? e.nombre : e.nombre.replace(/\.mp4$/, " (sin video en el demo).txt"),
-    trozos: async function* () {
-      yield e.tipo === "foto" ? await fotoMuestra(v.folio, i + 1, local) : videoMuestra(v.folio, e.nombre, e.duracion);
-    },
-  }));
+  const demo = usandoDemo();
+  const reales = demo ? [] : tipo === "fotos" ? await leerFotos(ctx, v.folio) : await leerVideos(ctx, v.folio);
+  if (!demo && !reales.length) return respuestaNoEncontrada(tipo === "fotos" ? "La visita no tiene fotos." : "La visita no tiene videos.");
+  const ext = (mime: string) => (mime.includes("png") ? "png" : mime.includes("webp") ? "webp" : mime.includes("quicktime") ? "mov" : mime.startsWith("video/") ? "mp4" : "jpg");
+  const dos = (n: number) => String(n).padStart(2, "0");
+  const entradas = demo
+    ? lista.map((e, i) => ({
+        nombre: e.tipo === "foto" ? e.nombre : e.nombre.replace(/.mp4$/, " (sin video en el demo).txt"),
+        trozos: async function* () {
+          yield e.tipo === "foto" ? await fotoMuestra(v.folio, i + 1, local) : videoMuestra(v.folio, e.nombre, e.duracion);
+        },
+      }))
+    : reales.map((f, i) => ({
+        nombre: `${tipo === "fotos" ? "Foto" : "Video"} ${dos(i + 1)}.${ext(f.mime)}`,
+        trozos: async function* () {
+          yield new Uint8Array(f.bytes);
+        },
+      }));
   const nombre = nombreZipMultimedia({ folio: v.folio, sucursal: local, cliente: cliente.razonSocial || cliente.nombre }).replace(/^Multimedia/, tipo === "fotos" ? "Fotos" : "Videos");
   const cuerpo = zipEnStreaming(entradas, (err, n) => log.error("api.portal.media", { err, usuarioId: ctx.cuentaId, aviso: `falló ${n}` }));
   await repos.notificaciones.registrarCambio(ctx, `descargaste ${tipo === "fotos" ? "las fotos" : "los videos"} de la visita <b>${v.folio}</b>`, `/portal/visitas/${encodeURIComponent(v.folio)}`).catch(() => {});
