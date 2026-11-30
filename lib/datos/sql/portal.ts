@@ -35,7 +35,7 @@ export async function leerCliente(ctx: Contexto): Promise<Cliente | null> {
   if (!cli) return null;
   const [f] = await consultar<FilaCliente>(
     ambitoCliente(cli),
-    `SELECT c.id, c.nombre_fantasia AS nombre, c.razon_social AS razon, c.rut, c.activo, c.plan_calibracion AS plan,
+    `SELECT c.id, c.nombre_fantasia AS nombre, c.razon_social AS razon, c.rut, c.activo, c.plan_calibracion AS [plan],
             (SELECT STRING_AGG(m.nombre, '|') WITHIN GROUP (ORDER BY m.nombre) FROM clientes.marca m WHERE m.cliente_id = c.id AND m.activo = 1) AS marcas,
             (SELECT COUNT(*) FROM clientes.sucursal s WHERE s.cliente_id = c.id AND s.activo = 1) AS sucursales,
             (SELECT COUNT(*) FROM seguridad.usuario_cliente u WHERE u.cliente_id = c.id AND u.activo = 1) AS cuentas,
@@ -76,7 +76,7 @@ async function leerGarantia(ctx: Contexto): Promise<Garantia | null> {
     `SELECT COUNT(*) AS n, ${F("MIN(s.fecha_instalacion)")} AS inicio,
             ${F("MAX(DATEADD(month, COALESCE(s.garantia_meses, c.garantia_meses), s.fecha_instalacion))")} AS fin,
             MIN(COALESCE(s.garantia_meses, c.garantia_meses)) AS minimo, MAX(COALESCE(s.garantia_meses, c.garantia_meses)) AS maximo,
-            MAX(CAST(c.plan_calibracion AS int)) AS plan
+            MAX(CAST(c.plan_calibracion AS int)) AS [plan]
        FROM clientes.sucursal s
        JOIN clientes.cliente c ON c.id = s.cliente_id
       WHERE s.cliente_id = @cliente AND s.activo = 1 AND s.fecha_instalacion IS NOT NULL

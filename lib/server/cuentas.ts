@@ -2,6 +2,7 @@ import "server-only";
 import bcrypt from "bcryptjs";
 import sql from "mssql";
 import { getPoolEscritura } from "@/lib/db/pool";
+import { correr } from "@/lib/data/contexto";
 import { num } from "@/lib/data/sql";
 import { mantenimientoDmc } from "@/lib/mantenimiento";
 
@@ -95,7 +96,7 @@ class PedidoLogin {
     return this;
   }
   query<T>(texto: string) {
-    return this.req.query<T>(`EXEC sp_set_session_context @key = N'modo', @value = N'login', @read_only = 0;\n${texto}`);
+    return correr<T>(this.req, `EXEC sp_set_session_context @key = N'modo', @value = N'login', @read_only = 0;\n${texto}`);
   }
 }
 

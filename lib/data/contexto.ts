@@ -3,6 +3,7 @@ import sql from "mssql";
 import { getPool, getPoolPortalEscritura } from "@/lib/db/pool";
 import { asegurarSoloLectura, idCliente, type Parametro } from "@/lib/data/sql";
 import type { Contexto } from "@/lib/datos/contratos/comun";
+import { log } from "@/lib/log";
 
 // ÚNICO punto por el que la implementación SQL de la capa de datos (lib/datos/sql)
 // habla con la base. Toda consulta declara su ÁMBITO y el ámbito se fija en la base
@@ -44,6 +45,23 @@ function fijar(req: sql.Request, ambito: Ambito): string {
   return PREFIJO[ambito.k];
 }
 
+/**
+ * Corre el lote y, si SQL Server lo rechaza, deja en el log el texto completo (solo
+ * lleva marcadores @param, nunca valores) y la línea del error: sin esto un
+ * «Incorrect syntax near…» no dice de qué consulta viene.
+ */
+export async function correr<T = unknown>(req: sql.Request, texto: string): Promise<sql.IResult<T>> {
+  try {
+    return await req.query<T>(texto);
+  } catch (err) {
+    const e = err as { number?: number; lineNumber?: number; code?: string };
+    if (e?.code === "EREQUEST") {
+      log.error("sql.consulta_rechazada", { numero: e.number, linea: e.lineNumber, lote: texto, err });
+    }
+    throw err;
+  }
+}
+
 function parametros(req: sql.Request, params: Parametro[]) {
   for (const [nombre, tipo, valor] of params) {
     if (nombre.startsWith("__")) throw new Error(`El parámetro ${nombre} está reservado.`);
@@ -57,7 +75,7 @@ export async function consultar<T>(ambito: Ambito, texto: string, params: Parame
   const req = (await getPool()).request();
   const prefijo = fijar(req, ambito);
   parametros(req, params);
-  const r = await req.query<T>(prefijo + texto);
+  const r = await correr<T>(req, prefijo + texto);
   return r.recordset ?? [];
 }
 
@@ -76,7 +94,7 @@ export async function ejecutar(ambito: Ambito, texto: string, params: Parametro[
   const req = (await getPoolPortalEscritura()).request();
   const prefijo = fijar(req, ambito);
   parametros(req, params);
-  const r = await req.query(prefijo + texto);
+  const r = await correr(req, prefijo + texto);
   return { filas: r.rowsAffected.reduce((a, b) => a + b, 0) };
 }
 
@@ -85,7 +103,7 @@ export async function escribirYLeer<T>(ambito: Ambito, texto: string, params: Pa
   const req = (await getPoolPortalEscritura()).request();
   const prefijo = fijar(req, ambito);
   parametros(req, params);
-  const r = await req.query<T>(prefijo + texto);
+  const r = await correr<T>(req, prefijo + texto);
   return r.recordset ?? [];
 }
 
@@ -99,17 +117,17 @@ export async function enTransaccion<T>(ambito: Ambito, fn: (tx: Tx) => Promise<T
   await t.begin();
   try {
     const inicial = new sql.Request(t);
-    await inicial.query(fijar(inicial, ambito).trimEnd());
+    await correr(inicial, fijar(inicial, ambito).trimEnd());
     const tx: Tx = {
       async consultar<R>(texto: string, params: Parametro[] = []) {
         const req = new sql.Request(t);
         parametros(req, params);
-        return (await req.query<R>(texto)).recordset ?? [];
+        return (await correr<R>(req, texto)).recordset ?? [];
       },
       async ejecutar(texto: string, params: Parametro[] = []) {
         const req = new sql.Request(t);
         parametros(req, params);
-        const r = await req.query(texto);
+        const r = await correr(req, texto);
         return { filas: r.rowsAffected.reduce((a, b) => a + b, 0) };
       },
     };

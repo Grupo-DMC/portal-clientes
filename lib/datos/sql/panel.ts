@@ -62,7 +62,7 @@ async function clientesAdm(): Promise<ClienteAdm[]> {
     marcas: string | null; sucursales: number; cuentas: number; visitas_anio: number; ultima: string | null;
   }>(
     AMBITO_ADMIN,
-    `SELECT c.id, c.nombre_fantasia AS nombre, c.razon_social AS razon, c.rut, c.activo, c.plan_calibracion AS plan, c.garantia_meses AS garantia, c.notas,
+    `SELECT c.id, c.nombre_fantasia AS nombre, c.razon_social AS razon, c.rut, c.activo, c.plan_calibracion AS [plan], c.garantia_meses AS garantia, c.notas,
             (SELECT STRING_AGG(m.nombre, '|') WITHIN GROUP (ORDER BY m.nombre) FROM clientes.marca m WHERE m.cliente_id = c.id AND m.activo = 1) AS marcas,
             (SELECT COUNT(*) FROM clientes.sucursal s WHERE s.cliente_id = c.id AND s.activo = 1) AS sucursales,
             (SELECT COUNT(*) FROM seguridad.usuario_cliente u WHERE u.cliente_id = c.id AND u.activo = 1) AS cuentas,
@@ -99,7 +99,7 @@ async function sucursalesAdm(): Promise<SucursalAdm[]> {
     }>(
       AMBITO_ADMIN,
       `SELECT s.id, s.cliente_id, s.nombre, m.nombre AS marca, s.codigo, s.mall_id, ml.nombre AS mall, s.direccion, s.comuna, s.region, s.telefono,
-              ${F("s.fecha_instalacion")} AS instalacion, s.remota, COALESCE(s.garantia_meses, c.garantia_meses) AS garantia, s.plan_calibracion AS plan,
+              ${F("s.fecha_instalacion")} AS instalacion, s.remota, COALESCE(s.garantia_meses, c.garantia_meses) AS garantia, s.plan_calibracion AS [plan],
               s.activo, s.notas,
               (SELECT ${F("MAX(v.fecha_programada)")} FROM tecnico.visita v WHERE v.sucursal_id = s.id AND v.activo = 1 AND v.estado = 'COMPLETADA') AS ultima,
               ${F("CASE WHEN s.fecha_instalacion IS NOT NULL AND COALESCE(s.garantia_meses, c.garantia_meses) IS NOT NULL THEN DATEADD(month, COALESCE(s.garantia_meses, c.garantia_meses), s.fecha_instalacion) END")} AS vence,
