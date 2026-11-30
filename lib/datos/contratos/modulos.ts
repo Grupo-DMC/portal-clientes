@@ -41,6 +41,8 @@ export interface Sucursal {
   marca: string;
   codigo: string;
   mall: string | null;
+  /** Dirección (la del mall si está en uno); "" si no se conoce. */
+  direccion: string;
   comuna: string;
   region: string;
   estado: EstadoSucursal;
@@ -90,6 +92,24 @@ export interface Visita {
   /** Notas del técnico con las credenciales ya ocultas. */
   notas: string;
   estado: EstadoVisita;
+}
+/** Foto o video de una visita (solo el material para el cliente, nunca el interno). */
+export interface Evidencia {
+  id: string;
+  tipo: "foto" | "video";
+  nombre: string;
+  /** Solo video: duración en segundos. */
+  duracion: number | null;
+}
+/** Detalle de una visita (página /portal/visitas/[folio]). */
+export interface VisitaDetalle extends Visita {
+  /** Lo que se pidió hacer. */
+  solicitado: string;
+  /** «Plan de calibración» o «Pedido por {nombre}». */
+  origen: string;
+  /** Observaciones del técnico, con las credenciales ya ocultas. */
+  observaciones: string;
+  evidencia: Evidencia[];
 }
 
 // ── Problemas ───────────────────────────────────────────────────────────────

@@ -22,6 +22,7 @@ import type {
   Cotizacion,
   Despacho,
   EstadoProblema,
+  Evidencia,
   EventoAuditoria,
   Garantia,
   Mall,
@@ -35,6 +36,7 @@ import type {
   Ticket,
   Trabajo,
   Visita,
+  VisitaDetalle,
 } from "./contratos/modulos";
 
 export interface ClientesRepo {
@@ -72,6 +74,8 @@ export interface MallsRepo {
 export interface FiltrosVisitas extends RangoFechas {
   estado?: string;
   region?: string;
+  comuna?: string;
+  /** Clave del mall (reglas/texto.ts · claveMall). */
   mall?: string;
   cliente?: string;
   tecnico?: string;
@@ -81,8 +85,10 @@ export interface FiltrosVisitas extends RangoFechas {
 }
 export interface VisitasRepo {
   listarVisitas(ctx: Contexto, filtros?: FiltrosVisitas): Promise<Visita[]>;
-  detalleVisita(ctx: Contexto, folio: string): Promise<Visita | null>;
-  listarEvidencia(ctx: Contexto, folio: string): Promise<{ id: string; tipo: "foto" | "video"; nombre: string }[]>;
+  /** null si no existe o no es del cliente y del alcance de la cuenta. */
+  detalleVisita(ctx: Contexto, folio: string): Promise<VisitaDetalle | null>;
+  /** Fotos y videos para el cliente; [] si la visita no es suya. */
+  listarEvidencia(ctx: Contexto, folio: string): Promise<Evidencia[]>;
 }
 
 export interface ProblemasRepo {

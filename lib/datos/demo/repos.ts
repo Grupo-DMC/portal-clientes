@@ -1,12 +1,12 @@
 import "server-only";
 import { randomBytes, randomUUID } from "node:crypto";
 import type { Contexto, Permiso } from "../contratos/comun";
-import type { Cliente, CuentaDemo, CuentaPortal, EstadoSucursal, EstadoVisita, Sucursal, Visita } from "../contratos/modulos";
+import type { Cliente, CuentaDemo, CuentaPortal, EstadoSucursal, EstadoVisita, Evidencia, Sucursal, Visita, VisitaDetalle } from "../contratos/modulos";
 import { pendiente, SinPermiso } from "../errores";
-import type { Repos } from "../repos";
+import type { FiltrosVisitas, Repos } from "../repos";
 import { aFecha, aFechaHora } from "../reglas/fechas";
 import { rutParaMostrar } from "../reglas/rut";
-import { credencialesOcultas } from "../reglas/texto";
+import { claveMall, credencialesOcultas, normalizar } from "../reglas/texto";
 import { evaluarClave } from "../reglas/texto";
 import { almacen, reiniciarAlmacen, type Crudo } from "./almacen";
 
@@ -112,6 +112,7 @@ function sucursalesDelCliente(ctx: Contexto): Sucursal[] {
     marca: s.marca,
     codigo: s.codigo ?? "",
     mall: s.mall ?? null,
+    direccion: direccionSucursal(id),
     comuna: s.comuna,
     region: x.REGION[s.comuna] ?? "—",
     estado,
@@ -154,6 +155,70 @@ function visitasDelCliente(ctx: Contexto): Crudo[] {
   if (!cli) return [];
   const crudas: Crudo[] = cli === x.PUMA_ID ? x.VIS_ALL : (x.VIS_ADM as Crudo[]).filter((v) => v.cli === cli).map((v) => ({ ...v, sa: v.suc }));
   return crudas.filter((v) => v.cli === cli && enSuAlcance(ctx, v.sa));
+}
+
+/** Filtros de la lista de visitas (prototipo: vsBase). Las fechas se comparan como texto AAAA-MM-DD. */
+function filtrarVisitas(ctx: Contexto, crudas: Crudo[], f: FiltrosVisitas): Crudo[] {
+  const suc = new Map(sucursalesDelCliente(ctx).map((s) => [s.id, s]));
+  const q = normalizar((f.q ?? "").trim());
+  return crudas.filter((v) => {
+    const s = suc.get(v.sa);
+    const fecha = aFecha(v.fecha);
+    return (
+      (f.anio == null || v.fecha.getFullYear() === f.anio) &&
+      (!f.sucursal || v.sa === f.sucursal) &&
+      (!f.estado || v.estado === f.estado) &&
+      (!f.tecnico || v.tec?.id === f.tecnico || v.ay?.id === f.tecnico) &&
+      (!f.region || s?.region === f.region) &&
+      (!f.comuna || s?.comuna === f.comuna) &&
+      (!f.mall || (!!s?.mall && claveMall(s.mall) === f.mall)) &&
+      (!f.desde || fecha >= f.desde) &&
+      (!f.hasta || fecha <= f.hasta) &&
+      (!q || normalizar([v.folio, s?.nombre, s?.mall, s?.comuna, v.tec?.n, v.ay?.n, v.motivo].filter(Boolean).join(" ")).includes(q))
+    );
+  });
+}
+
+/** Generador del prototipo (rng): el detalle de una visita sale siempre igual para el mismo folio. */
+const rng = (semilla: number) => () => (semilla = (semilla * 16807) % 2147483647) / 2147483647;
+
+/** Quién pidió la visita cuando no viene del plan: el administrador de la cuenta del cliente (prototipo: CLIENTE.usuario). */
+function pedidoPor(cli: string): string {
+  const x = d();
+  if (cli === x.PUMA_ID) return x.CLIENTE.usuario.nombre;
+  return x.CUENTAS_P.find((u: Crudo) => u.cli === cli && u.rol === "r-adm" && u.estado === "activa")?.nombre ?? "el cliente";
+}
+
+/** Detalle de la visita (prototipo: renderVD). Mismo orden de sorteos que el prototipo: solicitud, observación y duración de los videos. */
+function detalleDto(ctx: Contexto, v: Crudo): VisitaDetalle {
+  const x = d();
+  const base = visitaDto(ctx, v);
+  const r = rng(Number(String(v.folio).slice(-5)));
+  const opciones: string[] = x.SOL_M[v.motivo] ?? [`${v.motivo}.`];
+  const solicitado = opciones[Math.floor(r() * opciones.length)];
+  const obs = base.problemas.length
+    ? `Se detecta ${base.problemas.map((p) => p.tipo.toLowerCase()).join(" y ")}; queda resuelto en la visita.`
+    : x.OBS_V[Math.floor(r() * x.OBS_V.length)];
+  const dur = 15 + Math.floor(r() * 50);
+  const dos = (n: number) => String(n).padStart(2, "0");
+  const evidencia: Evidencia[] = [
+    ...Array.from({ length: base.fotos }, (_, k) => ({ id: `${v.folio}-f${k + 1}`, tipo: "foto" as const, nombre: `Foto ${dos(k + 1)}.jpg`, duracion: null })),
+    ...Array.from({ length: base.videos }, (_, k) => ({ id: `${v.folio}-v${k + 1}`, tipo: "video" as const, nombre: `Video ${dos(k + 1)}.mp4`, duracion: dur + k * 7 })),
+  ];
+  return {
+    ...base,
+    solicitado,
+    origen: v.motivo === "Visita de calibración" ? "Plan de calibración" : "Pedido por " + pedidoPor(v.cli),
+    observaciones: credencialesOcultas(obs),
+    evidencia,
+  };
+}
+
+/** Dirección de la sucursal: la del mall (las sucursales a la calle no la tienen en el demo). */
+function direccionSucursal(sa: string): string {
+  const x = d();
+  const s = x.SUC_ADM.find((y: Crudo) => y.id === sa);
+  return (s?.mid && x.MALLS_ADM.find((m: Crudo) => m.id === s.mid)?.dir) || "";
 }
 
 function clienteDto(c: Crudo): Cliente {
@@ -205,7 +270,9 @@ export function reposDemo(): Repos {
       async listarSucursales(ctx) {
         return sucursalesDelCliente(ctx);
       },
-      detalleSucursal: async () => pendiente("detalleSucursal", 3),
+      async detalleSucursal(ctx, id) {
+        return sucursalesDelCliente(ctx).find((s) => s.id === id) ?? null;
+      },
       crearSucursal: async () => pendiente("crearSucursal", 18),
       actualizarSucursal: async () => pendiente("actualizarSucursal", 18),
       desactivarSucursal: async () => pendiente("desactivarSucursal", 18),
@@ -220,14 +287,18 @@ export function reposDemo(): Repos {
     },
     visitas: {
       async listarVisitas(ctx, filtros = {}) {
-        // Fase 2: el dashboard usa año y sucursal; los demás filtros llegan con Visitas (fase 4).
-        return visitasDelCliente(ctx)
-          .filter((v) => (filtros.anio == null || v.fecha.getFullYear() === filtros.anio) && (!filtros.sucursal || v.sa === filtros.sucursal) && (!filtros.estado || v.estado === filtros.estado))
-          .sort((a, b) => +a.fecha - +b.fecha)
+        return filtrarVisitas(ctx, visitasDelCliente(ctx), filtros)
+          .sort((a, b) => +a.fecha - +b.fecha || (a.ini ?? 0) - (b.ini ?? 0))
           .map((v) => visitaDto(ctx, v));
       },
-      detalleVisita: async () => pendiente("detalleVisita", 4),
-      listarEvidencia: async () => pendiente("listarEvidencia", 4),
+      async detalleVisita(ctx, folio) {
+        const v = visitasDelCliente(ctx).find((x) => x.folio === folio);
+        return v ? detalleDto(ctx, v) : null;
+      },
+      async listarEvidencia(ctx, folio) {
+        const v = visitasDelCliente(ctx).find((x) => x.folio === folio);
+        return v ? detalleDto(ctx, v).evidencia : [];
+      },
     },
     problemas: {
       listarProblemas: async () => pendiente("listarProblemas", 15),

@@ -10,6 +10,7 @@ import { paginar, Paginacion } from "@/components/ui/Paginacion";
 import type { EstadoSucursal, Sucursal } from "@/lib/datos/contratos/modulos";
 import { deTexto, diasDesde, dmy, hace, MESES } from "@/lib/datos/reglas/fechas";
 import { nombreLocal, normalizar, plural } from "@/lib/datos/reglas/texto";
+import { guardarNavVisitas } from "../visitas/navegacion";
 
 // Mis sucursales (prototipo: MSK, msRows, renderMS, msOpen). Las sucursales y
 // visitas llegan ya filtradas por cliente y alcance desde el servidor.
@@ -342,7 +343,11 @@ function DetalleSucursal({ s, local, hoy, visitas, conGarantia, puede, onCerrar,
   const dias = fUlt ? diasDesde(fUlt, hoy)! : null;
   const vieja = dias != null && dias > SIN_VISITA;
   const verVisitas = `/portal/visitas?sucursal=${encodeURIComponent(s.id)}`;
-  const acta = (folio: string) => `/portal/visitas/${encodeURIComponent(folio)}`;
+  // El detalle navega entre las visitas de esta sucursal (prototipo: openActa desde Mis sucursales).
+  const verActa = (folio: string) => {
+    guardarNavVisitas(visitas.map((v) => v.folio));
+    ir(`/portal/visitas/${encodeURIComponent(folio)}`);
+  };
 
   return (
     <PanelLateral
@@ -382,7 +387,7 @@ function DetalleSucursal({ s, local, hoy, visitas, conGarantia, puede, onCerrar,
         <section className="vs-sec">
           <h3><i>2</i>Última visita</h3>
           {ult && fUlt ? (
-            <button type="button" className={"ms-ult" + (vieja ? " old" : "")} onClick={() => ir(acta(ult.folio))}>
+            <button type="button" className={"ms-ult" + (vieja ? " old" : "")} onClick={() => verActa(ult.folio)}>
               <span className="vs-day"><b>{fUlt.getDate()}</b><span>{MESES[fUlt.getMonth()].toLowerCase()}</span></span>
               <span>
                 <b>{ult.motivo}</b>
@@ -402,7 +407,7 @@ function DetalleSucursal({ s, local, hoy, visitas, conGarantia, puede, onCerrar,
           <ol>
             {visitas.slice(1, 6).map((v) => (
               <li key={v.folio}>
-                <button type="button" className="ms-hv" aria-label={`Ver acta ${v.folio}`} onClick={() => ir(acta(v.folio))}>
+                <button type="button" className="ms-hv" aria-label={`Ver acta ${v.folio}`} onClick={() => verActa(v.folio)}>
                   <i />
                   <div>{v.motivo}<small>{v.folio} · {dmy(deTexto(v.fecha))} · {v.tecnico}</small></div>
                 </button>

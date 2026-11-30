@@ -10,6 +10,8 @@ interface Props {
   pagina: number;
   porPagina: number;
   opciones?: number[];
+  /** «de 82 visitas» (singular, plural); sin él, «de 82». */
+  unidad?: [string, string];
   onPagina: (p: number) => void;
   onPorPagina: (n: number) => void;
 }
@@ -22,7 +24,7 @@ export function paginar<T>(filas: T[], pagina: number, porPagina: number) {
   return { pagina: p, paginas, desde, visibles: filas.slice(desde, desde + porPagina) };
 }
 
-export function Paginacion({ total, pagina, porPagina, opciones = [10, 20, 50], onPagina, onPorPagina }: Props) {
+export function Paginacion({ total, pagina, porPagina, opciones = [10, 20, 50], unidad, onPagina, onPorPagina }: Props) {
   const id = useId();
   const paginas = Math.max(1, Math.ceil(total / porPagina));
   const p = Math.min(Math.max(1, pagina), paginas);
@@ -30,7 +32,7 @@ export function Paginacion({ total, pagina, porPagina, opciones = [10, 20, 50], 
   const hasta = Math.min(total, desde + porPagina);
   return (
     <div className="ms-foot">
-      <span>{total ? `${desde + 1}–${hasta} de ${total}` : "0 resultados"}</span>
+      <span>{total ? `${desde + 1}–${hasta} de ${total}${unidad ? " " + (total === 1 ? unidad[0] : unidad[1]) : ""}` : "0 resultados"}</span>
       <div className="ms-pg">
         <label htmlFor={id}>Filas</label>
         <select

@@ -81,3 +81,10 @@ export function nombreLocal(nombre: string, marcas: readonly string[]): string {
   const m = marcas.find((x) => nombre.startsWith(x + " "));
   return m ? nombre.slice(m.length + 1) : nombre;
 }
+
+/** Clave de un mall para agrupar sus variantes de nombre («Cenco Costanera» = «Costanera»; prototipo: mallKey). */
+export const claveMall = (n: string) =>
+  normalizar(n)
+    .replace(/^cenco\s+/, "")
+    .replace(/mall\s*plaza/g, "mallplaza")
+    .replace(/[^a-z0-9]/g, "");
