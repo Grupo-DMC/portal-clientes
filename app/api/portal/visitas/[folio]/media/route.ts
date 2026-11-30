@@ -39,6 +39,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ folio: s
   }));
   const nombre = nombreZipMultimedia({ folio: v.folio, sucursal: local, cliente: cliente.razonSocial || cliente.nombre }).replace(/^Multimedia/, tipo === "fotos" ? "Fotos" : "Videos");
   const cuerpo = zipEnStreaming(entradas, (err, n) => log.error("api.portal.media", { err, usuarioId: ctx.cuentaId, aviso: `falló ${n}` }));
+  await repos.notificaciones.registrarCambio(ctx, `descargaste ${tipo === "fotos" ? "las fotos" : "los videos"} de la visita <b>${v.folio}</b>`, `/portal/visitas/${encodeURIComponent(v.folio)}`).catch(() => {});
   return new Response(cuerpo, {
     headers: {
       "Content-Type": "application/zip",

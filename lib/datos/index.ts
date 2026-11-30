@@ -30,3 +30,10 @@ export async function hoySistema(): Promise<string> {
 export function usandoDemo(): boolean {
   return fuenteDatos() === "demo";
 }
+
+/** Corte de los datos de tickets como "AAAA-MM-DDTHH:mm:ss" (demo: 25-11 08:45). El plazo de 48 h se cuenta hasta aquí. */
+export async function ahoraTickets(): Promise<string> {
+  const { almacen } = await import("./demo/almacen");
+  const { aFechaHora } = await import("./reglas/fechas");
+  return aFechaHora(almacen().ahora);
+}

@@ -34,6 +34,10 @@ const nextConfig: NextConfig = {
     "/api/panel/visitas/[folio]/acta": ["./public/DMC-logo.png", "./public/fonts/*.ttf"],
   },
   poweredByHeader: false,
+  // El ícono es app/icon.svg; algunos navegadores piden igual /favicon.ico.
+  async rewrites() {
+    return [{ source: "/favicon.ico", destination: "/icon.svg" }];
+  },
   async headers() {
     return [
       {

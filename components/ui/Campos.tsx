@@ -49,6 +49,11 @@ export function CampoTelefono({ id, valor, onCambio, error, name }: { id: string
         placeholder="9 1234 5678"
         value={valor}
         onChange={(e) => onCambio(e.target.value)}
+        // Al salir, 9 dígitos quedan como «9 1234 5678» (prototipo telFmt).
+        onBlur={(e) => {
+          const dg = e.target.value.replace(/\D/g, "");
+          if (dg.length === 9) onCambio(`${dg[0]} ${dg.slice(1, 5)} ${dg.slice(5)}`);
+        }}
         aria-invalid={!!error}
         aria-describedby={id + "Msg"}
       />
@@ -134,13 +139,14 @@ export function ReglasClave({ nueva, repetida }: { nueva: string; repetida: stri
   );
 }
 
-/** Contraseña temporal: se muestra UNA vez, con «Copiar» (prototipo pwBox). */
-export function ClaveUnaVez({ clave, quien }: { clave: string; quien: string }) {
+/** Contraseña temporal: se muestra UNA vez, con «Copiar» (prototipo pwBox). Con `ocultable`, llega tapada y se puede mostrar. */
+export function ClaveUnaVez({ clave, quien, ocultable = false }: { clave: string; quien: string; ocultable?: boolean }) {
   const toast = useToast();
+  const [ver, setVer] = useState(!ocultable);
   const copiar = () => {
     try {
       navigator.clipboard.writeText(clave).then(
-        () => toast("Copiado"),
+        () => toast("Contraseña copiada"),
         () => toast("No se pudo copiar; selecciónala a mano")
       );
     } catch {
@@ -150,10 +156,17 @@ export function ClaveUnaVez({ clave, quien }: { clave: string; quien: string }) 
   return (
     <div className="cu-pw" role="status">
       <div className="cu-pw-r">
-        <code>{clave}</code>
-        <button type="button" onClick={copiar}>
-          Copiar
-        </button>
+        <code aria-label={ver ? undefined : "Contraseña oculta"}>{ver ? clave : "•".repeat(clave.length)}</code>
+        <span className="cu-pwb">
+          {ocultable && (
+            <button type="button" onClick={() => setVer(!ver)} aria-pressed={ver}>
+              {ver ? "Ocultar" : "Mostrar"}
+            </button>
+          )}
+          <button type="button" onClick={copiar}>
+            Copiar
+          </button>
+        </span>
       </div>
       <small>Contraseña temporal para {quien}. Se muestra solo esta vez: cópiala ahora y entrégala por un canal seguro. Deberá cambiarla al entrar.</small>
     </div>

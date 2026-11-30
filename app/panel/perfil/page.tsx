@@ -1,7 +1,14 @@
-import { SeccionPendiente } from "@/components/shell/SeccionPendiente";
+import { MiCuentaAdm } from "@/components/panel/perfil/MiCuentaAdm";
+import { getRepos } from "@/lib/datos";
+import { contextoPanel } from "@/lib/server/contexto";
 
 export const metadata = { title: "Mi cuenta" };
 
-export default function Pagina() {
-  return <SeccionPendiente superficie="panel" ruta="/panel/perfil" titulo="Mi cuenta" fase={21} descripcion="Tus datos, tu contraseña y la seguridad de tu cuenta de administrador." />;
+/* Mi cuenta del admin (prototipo: data-view="adm-perfil"; se entra desde la tarjeta del usuario). */
+export default async function Pagina() {
+  const ctx = await contextoPanel();
+  const r = getRepos();
+  // API: GET /admin/perfil · GET /auth/sesiones
+  const [p, sesiones] = await Promise.all([r.panel.perfil(ctx), r.sesiones.listarSesiones(ctx)]);
+  return <MiCuentaAdm p={p} sesiones={sesiones} />;
 }

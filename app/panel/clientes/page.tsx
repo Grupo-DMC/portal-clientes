@@ -1,7 +1,17 @@
-import { SeccionPendiente } from "@/components/shell/SeccionPendiente";
+import { Clientes } from "@/components/panel/clientes/Clientes";
+import { ProveedorAdmin } from "@/components/panel/comun";
+import { cargarDatosAdmin } from "@/components/panel/servidor";
+import { contextoPanel } from "@/lib/server/contexto";
 
 export const metadata = { title: "Clientes" };
 
-export default function Pagina() {
-  return <SeccionPendiente superficie="panel" ruta="/panel/clientes" titulo="Clientes" fase={17} descripcion="Los clientes de Grupo DMC y su uso del portal." />;
+/* Clientes (prototipo: data-view="adm-clientes"). */
+export default async function Pagina() {
+  const ctx = await contextoPanel();
+  const datos = await cargarDatosAdmin(ctx);
+  return (
+    <ProveedorAdmin datos={datos}>
+      <Clientes />
+    </ProveedorAdmin>
+  );
 }

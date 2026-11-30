@@ -166,6 +166,31 @@ Lo que la fase 1 no trae: las pantallas de las secciones (cada una en su fase), 
   11. Se mantuvo una rareza del prototipo: en el selector «Sucursales visitadas», al buscar, el cuadro queda alto con espacio vacío. Se puede corregir si quieres.
   12. La dirección del acta en PDF es la del mall; en el demo las sucursales a la calle no tienen dirección.
 
+### 0.11 Estado de la administración, primera mitad (30-11-2026): Dashboard, Clientes y su ficha, Sucursales, Malls, Cuentas del portal y Mi cuenta, esperando aprobación
+- Rutas: `/panel`, `/panel/clientes`, `/panel/clientes/[id]`, `/panel/sucursales` (`?id=`, `?mall=`), `/panel/malls` (`?id=`), `/panel/cuentas` (`?id=`, `?nueva=`, `?tab=`), `/panel/perfil`. Componentes en `components/panel/**` (ProveedorAdmin con los formularios de cliente, sucursal y mall, panel de sucursal, menús ⋯ y confirmaciones; PanelCuenta; gráficos). Server Actions en `app/actions/panel/admin.ts`, cada una con su `// API: /admin/...`.
+- Capa de datos: `lib/datos/demo/admin.ts` (escrituras de clientes, sucursales y malls; `PanelRepo` con dashboard, listas, cuentas, contraseñas pedidas, Mi cuenta y «Mis cambios»). Contratos nuevos en `modulos.ts` (ClienteAdm, SucursalAdm, MallAdm, SolicitudClaveAdm, DashboardAdm, PerfilAdm, CambioPropio).
+- Menú: Visitas, Tickets, Trabajos planificados, Problemas y Cotizaciones del admin tienen `lista: false` y muestran «… aún no está rediseñada.». Conteos: Clientes activos, Sucursales no inactivas, Malls activos, Cuentas.
+- Verificación: typecheck, lint y build en verde; recorrido automatizado (Playwright) de las 6 secciones y una ficha, creación y edición de cliente, sucursal, mall y cuenta, cambio admin → cliente → admin, Esc en los paneles, 1440/1024/390 px sin scroll horizontal y consola sin errores; la vista cliente (Sofía) sin cambios.
+- Diferencias con el prototipo:
+  1. «Ver su portal» funciona con cualquier cliente activo (el prototipo solo con Puma).
+  2. La campana del admin abre un panel solo con «Mis cambios»; los avisos llegan con Notificaciones (fase 22).
+  3. Roles y permisos se ve en solo lectura; crear, duplicar y editar roles queda para la segunda mitad.
+  4. El estado de la sucursal en el formulario tiene tres opciones (activa, con observaciones, inactiva); el prototipo solo dos.
+  5. Un cliente inactivo deja a sus cuentas sin acceso en la siguiente petición (el prototipo solo lo avisa).
+  6. Las sucursales que el admin agrega a Puma aparecen también en su portal.
+
+### 0.12 Campana (fase 10 y 22) y Trabajos / Cotizaciones a prueba de datos vacíos (30-11-2026)
+- **Campana, cliente y admin:** `components/shell/Campana.tsx` (botón con número rojo, «9+», oculto en 0; panel Todo / Avisos / Mis cambios agrupado por Hoy / Ayer / Antes; «Marcar todo como leído»; «Qué quiero ver» con Avisar / Mostrar / Ocultar, propios cambios, aviso del navegador y sonido). Lectura: `GET /api/notificaciones` (el modo sale de la sesión; `?modo=` que no calza responde 409). Escrituras: `app/actions/notificaciones.ts`. Catálogo de eventos y reglas compartidas: `lib/notificaciones/comun.ts`. Demo: `lib/datos/demo/notificaciones.ts` (leídos y preferencias por «cuentaId:modo»).
+  - El número se recalcula al leer y se vuelve a pedir en cada cambio de ruta; el panel se cierra con Esc, el fondo o al navegar y el foco vuelve a la campana.
+  - Un aviso cuyo destino no existe en ese modo (p. ej. Visitas del admin) o que la cuenta no ve, avisa y no navega.
+  - Si el GET falla o viene vacío: estado vacío (distinto por pestaña y por modo) y sin número. Las preferencias se guardan en la cuenta y, de respaldo, en el navegador.
+  - «Mis cambios» del cliente: perfil, foto, avisos, contraseña, sesiones, descargas (acta, fotos/videos, cotización, .ics), tickets, trabajos, cotizaciones, despachos y cuentas de su empresa. Del admin: lo que ya registraba más sesiones y avisos.
+  - Eventos nuevos respecto del prototipo: cliente «DMC propone la fecha de un trabajo» y «DMC te envía una cotización»; admin «Un cliente pide otra fecha» y «Un cliente pide una cotización».
+- **Trabajos planificados y Cotizaciones y despachos** (cliente y, nuevo, admin en solo lectura con filtro por cliente): `components/portal/cargaSegura.ts` (lo principal decide el error; lo accesorio cae a vacío) y `components/portal/datosSeguros.ts` (normaliza arrays, textos, números, fechas y estados). Vacío → KPIs en 0 o «—», calendario vacío, estado vacío claro, filtros/buscador y .ics deshabilitados. Incompleto → «Sin sucursal», «Sin folio», «—» en el monto, etiqueta neutra «Sin dato» para estados desconocidos, fechas inválidas al final y fuera del calendario. Error → «No pudimos cargar los datos» + «Reintentar» (y `error.tsx` por sección). Cargando → `loading.tsx` con esqueleto. Conteos del menú: solo números válidos.
+- **Parámetros de prueba** (solo demo o fuera de producción): `?mock=vacio|incompleto|error|lento` en las 4 pantallas y `?mock-notif=vacio|error|lento` para la campana.
+- Verificación: typecheck, lint y build en verde; recorrido Playwright con 253 comprobaciones (campana en cliente, admin y vista cliente; 4 casos × 2 pantallas × cliente/admin × 1440/390 px; barrido de rutas de los 5 perfiles) sin errores de consola. La única diferencia: bajo 900 px la lista de cotizaciones oculta la columna de folio (como el prototipo); el detalle muestra «Sin folio».
+- Pendiente admin: agendar, reprogramar y cancelar trabajos (fase 14) y crear/anular cotizaciones y agendar despachos (fase 16).
+
 ### 0.5 Orden de las fases siguientes (una por sección, con aprobación al cerrar cada una)
 **Cliente:** 2 Dashboard · 3 Mis sucursales · 4 Visitas y su detalle · 5 Tickets · 6 Trabajos planificados · 7 Cotizaciones y despachos · 8 Credenciales de locales · 9 Mi perfil · 10 Notificaciones.
 **Admin:** 11 Dashboard · 12 Visitas · 13 Tickets · 14 Trabajos planificados · 15 Problemas · 16 Cotizaciones y despachos · 17 Clientes · 18 Sucursales · 19 Malls · 20 Cuentas del portal · 21 Mi cuenta · 22 Notificaciones · 23 Vista cliente.

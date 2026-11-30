@@ -9,6 +9,9 @@ import { rutParaMostrar } from "../reglas/rut";
 import { claveMall, credencialesOcultas, normalizar } from "../reglas/texto";
 import { evaluarClave } from "../reglas/texto";
 import { almacen, reiniciarAlmacen, type Crudo } from "./almacen";
+import { reposAdminDemo } from "./admin";
+import { reposClienteDemo } from "./cliente";
+import { reposNotificacionesDemo } from "./notificaciones";
 
 // Implementación demo de la capa de datos (plan §0.1). En la fase 1 están los
 // métodos que usa la base: login, sesión, cliente de la sesión, contadores de la
@@ -122,7 +125,11 @@ function sucursalesDelCliente(ctx: Contexto): Sucursal[] {
   });
   const lista =
     cli === x.PUMA_ID
-      ? (x.SUCURSALES as Crudo[]).map((s) => fila(s, x.$saDe.get(s.id), s.estado, s.ultima ?? null))
+      ? [
+          ...(x.SUCURSALES as Crudo[]).map((s) => fila(s, x.$saDe.get(s.id), s.estado, s.ultima ?? null)),
+          // Las que el admin agrega después (no tienen ficha en el portal del prototipo).
+          ...(x.SUC_ADM as Crudo[]).filter((s) => s.cli === cli && s.ref == null).map((s) => fila(s, s.id, ESTADO_ADM[s.estado] ?? "operativa", s.ult ?? null)),
+        ]
       : (x.SUC_ADM as Crudo[]).filter((s) => s.cli === cli).map((s) => fila(s, s.id, ESTADO_ADM[s.estado] ?? "operativa", s.ult ?? null));
   return lista.filter((s) => s.id && enSuAlcance(ctx, s.id));
 }
@@ -239,12 +246,15 @@ function clienteDto(c: Crudo): Cliente {
   };
 }
 
-// ── Avisos (preferencias por defecto del prototipo) ─────────────────────────
-function preferenciasPorDefecto(eventos: Crudo[]): Record<string, string> {
-  return Object.fromEntries(eventos.flatMap((g) => g.items).map((i: Crudo) => [i.k, i.def]));
-}
-
 export function reposDemo(): Repos {
+  const adm = reposAdminDemo();
+  const cli = reposClienteDemo({
+    rolYAlcance(cuentaId) {
+      if (cuentaId === ID_ADMIN) return { rol: d().USUARIO_ADM.rol, alcance: "Vista cliente (solo lectura)" };
+      const u = d().CUENTAS_P.find((x: Crudo) => x.id === cuentaId);
+      return u ? { rol: cuentaDemoDe(u).rolTexto, alcance: alcanceTexto(u) } : null;
+    },
+  });
   return {
     clientes: {
       async obtenerCliente(ctx) {
@@ -257,14 +267,7 @@ export function reposDemo(): Repos {
         if (!g) return null;
         return { nombre: g.nombre, inicio: String(g.inicio).slice(0, 10), fin: String(g.fin).slice(0, 10), cobertura: g.cobertura, sucursales: g.sucursales };
       },
-      listarClientes: async () => pendiente("listarClientes", 17),
-      detalleCliente: async () => pendiente("detalleCliente", 17),
-      crearCliente: async () => pendiente("crearCliente", 17),
-      actualizarCliente: async () => pendiente("actualizarCliente", 17),
-      desactivarCliente: async () => pendiente("desactivarCliente", 17),
-      activarCliente: async () => pendiente("activarCliente", 17),
-      subirLogoCliente: async () => pendiente("subirLogoCliente", 17),
-      quitarLogoCliente: async () => pendiente("quitarLogoCliente", 17),
+      ...adm.clientes,
     },
     sucursales: {
       async listarSucursales(ctx) {
@@ -273,18 +276,10 @@ export function reposDemo(): Repos {
       async detalleSucursal(ctx, id) {
         return sucursalesDelCliente(ctx).find((s) => s.id === id) ?? null;
       },
-      crearSucursal: async () => pendiente("crearSucursal", 18),
-      actualizarSucursal: async () => pendiente("actualizarSucursal", 18),
-      desactivarSucursal: async () => pendiente("desactivarSucursal", 18),
-      activarSucursal: async () => pendiente("activarSucursal", 18),
+      ...adm.sucursales,
     },
-    malls: {
-      listarMalls: async () => pendiente("listarMalls", 19),
-      crearMall: async () => pendiente("crearMall", 19),
-      actualizarMall: async () => pendiente("actualizarMall", 19),
-      desactivarMall: async () => pendiente("desactivarMall", 19),
-      activarMall: async () => pendiente("activarMall", 19),
-    },
+    malls: adm.malls,
+    panel: adm.panel,
     visitas: {
       async listarVisitas(ctx, filtros = {}) {
         return filtrarVisitas(ctx, visitasDelCliente(ctx), filtros)
@@ -305,52 +300,10 @@ export function reposDemo(): Repos {
       actualizarProblema: async () => pendiente("actualizarProblema", 15),
       agendarVisitaProblema: async () => pendiente("agendarVisitaProblema", 15),
     },
-    tickets: {
-      listarTickets: async () => pendiente("listarTickets", 5),
-      crearTicket: async () => pendiente("crearTicket", 5),
-      confirmarSolucion: async () => pendiente("confirmarSolucion", 5),
-      sigueFallando: async () => pendiente("sigueFallando", 5),
-      crearTicketParaCliente: async () => pendiente("crearTicketParaCliente", 13),
-      cambiarPrioridad: async () => pendiente("cambiarPrioridad", 13),
-      asignarTecnico: async () => pendiente("asignarTecnico", 13),
-      marcarEnTienda: async () => pendiente("marcarEnTienda", 13),
-      resolverTicket: async () => pendiente("resolverTicket", 13),
-      cerrarTicket: async () => pendiente("cerrarTicket", 13),
-      reabrirTicket: async () => pendiente("reabrirTicket", 13),
-      enviarMensajeTicket: async () => pendiente("enviarMensajeTicket", 13),
-    },
-    trabajos: {
-      listarTrabajos: async () => pendiente("listarTrabajos", 6),
-      confirmarTrabajo: async () => pendiente("confirmarTrabajo", 6),
-      pedirOtraFecha: async () => pendiente("pedirOtraFecha", 6),
-      agendarTrabajo: async () => pendiente("agendarTrabajo", 14),
-      marcarConfirmado: async () => pendiente("marcarConfirmado", 14),
-      reprogramarTrabajo: async () => pendiente("reprogramarTrabajo", 14),
-      cancelarTrabajo: async () => pendiente("cancelarTrabajo", 14),
-    },
-    cotizaciones: {
-      listarCotizaciones: async () => pendiente("listarCotizaciones", 7),
-      pedirCotizacion: async () => pendiente("pedirCotizacion", 7),
-      aprobarCotizacion: async () => pendiente("aprobarCotizacion", 7),
-      rechazarCotizacion: async () => pendiente("rechazarCotizacion", 7),
-      preguntarCotizacion: async () => pendiente("preguntarCotizacion", 7),
-      crearCotizacion: async () => pendiente("crearCotizacion", 16),
-      descartarSolicitud: async () => pendiente("descartarSolicitud", 16),
-      recordarCotizacion: async () => pendiente("recordarCotizacion", 16),
-      extenderValidez: async () => pendiente("extenderValidez", 16),
-      reactivarCotizacion: async () => pendiente("reactivarCotizacion", 16),
-      anularCotizacion: async () => pendiente("anularCotizacion", 16),
-      registrarAprobacion: async () => pendiente("registrarAprobacion", 16),
-    },
-    despachos: {
-      listarDespachos: async () => pendiente("listarDespachos", 7),
-      confirmarRecepcion: async () => pendiente("confirmarRecepcion", 7),
-      reportarProblemaDespacho: async () => pendiente("reportarProblemaDespacho", 7),
-      agendarDespacho: async () => pendiente("agendarDespacho", 16),
-      marcarEnRuta: async () => pendiente("marcarEnRuta", 16),
-      registrarEntrega: async () => pendiente("registrarEntrega", 16),
-      resolverProblemaDespacho: async () => pendiente("resolverProblemaDespacho", 16),
-    },
+    tickets: cli.tickets,
+    trabajos: cli.trabajos,
+    cotizaciones: cli.cotizaciones,
+    despachos: cli.despachos,
     cuentas: {
       async buscarParaLogin(identificador) {
         const id = identificador.trim().toLowerCase();
@@ -376,19 +329,13 @@ export function reposDemo(): Repos {
         if (cuentaId === ID_ADMIN) return { cuenta: cuentaAdmin(), clienteId: null, rolId: null, alcance: null, permisos: [], estado: "activa" };
         const u = d().CUENTAS_P.find((x: Crudo) => x.id === cuentaId);
         if (!u) return null;
-        return { cuenta: cuentaDemoDe(u), clienteId: u.cli, rolId: u.rol, alcance: u.alcance, permisos: permisosDe(u.cli, u.rol), estado: u.estado };
+        // Un cliente inactivo deja a sus cuentas sin acceso mientras siga así.
+        const inactivo = d().CLIENTES_ADM.find((c: Crudo) => c.id === u.cli)?.estado === "inactivo";
+        return { cuenta: cuentaDemoDe(u), clienteId: u.cli, rolId: u.rol, alcance: u.alcance, permisos: permisosDe(u.cli, u.rol), estado: inactivo ? "suspendida" : u.estado };
       },
       sucursalesDeAlcance: async (clienteId, alcance) => sucursalesDe(clienteId, alcance),
-      listarCuentas: async () => pendiente("listarCuentas", 8),
-      listarRoles: async () => pendiente("listarRoles", 8),
+      ...cli.cuentas,
       listarSolicitudesClave: async () => pendiente("listarSolicitudesClave", 20),
-      crearCuenta: async () => pendiente("crearCuenta", 8),
-      actualizarCuenta: async () => pendiente("actualizarCuenta", 8),
-      enviarEnlaceClave: async () => pendiente("enviarEnlaceClave", 8),
-      generarClaveTemporal: async () => pendiente("generarClaveTemporal", 8),
-      suspenderCuenta: async () => pendiente("suspenderCuenta", 8),
-      reactivarCuenta: async () => pendiente("reactivarCuenta", 8),
-      eliminarCuenta: async () => pendiente("eliminarCuenta", 8),
       guardarRol: async () => pendiente("guardarRol", 8),
       eliminarRol: async () => pendiente("eliminarRol", 8),
       restaurarPermisosDmc: async () => pendiente("restaurarPermisosDmc", 8),
@@ -417,27 +364,8 @@ export function reposDemo(): Repos {
         return { ok: true, datos: null };
       },
     },
-    notificaciones: {
-      listarNotificaciones: async () => pendiente("listarNotificaciones", 10),
-      async noLeidas(ctx) {
-        const adm = ctx.tipo === "admin" && !ctx.vistaCliente;
-        if (!adm && ctx.clienteId !== d().PUMA_ID) return 0;
-        const lista: Crudo[] = adm ? d().NT_LIST_A : d().NTF_C;
-        const pref = preferenciasPorDefecto(adm ? d().NT_EV_A : d().NT_EV_C);
-        return lista.filter((n) => n.ev !== "mio" && (pref[n.ev] ?? "mostrar") === "avisar" && !n.read).length;
-      },
-      marcarLeida: async () => pendiente("marcarLeida", 10),
-      marcarTodasLeidas: async () => pendiente("marcarTodasLeidas", 10),
-      guardarPreferencias: async () => pendiente("guardarPreferencias", 10),
-    },
-    perfil: {
-      obtenerPerfil: async () => pendiente("obtenerPerfil", 9),
-      actualizarPerfil: async () => pendiente("actualizarPerfil", 9),
-      subirFoto: async () => pendiente("subirFoto", 9),
-      quitarFoto: async () => pendiente("quitarFoto", 9),
-      guardarAvisosCorreo: async () => pendiente("guardarAvisosCorreo", 9),
-      cambiarContrasena: async () => pendiente("cambiarContrasena", 9),
-    },
+    notificaciones: reposNotificacionesDemo(),
+    perfil: cli.perfil,
     sesiones: {
       async crearSesion(cuentaId, dispositivo) {
         const id = randomUUID();
@@ -455,9 +383,7 @@ export function reposDemo(): Repos {
         const s = almacen().sesiones.get(sesionId);
         if (s && !s.revocada) s.revocada = new Date();
       },
-      listarSesiones: async () => pendiente("listarSesiones", 9),
-      cerrarSesion: async () => pendiente("cerrarSesion", 9),
-      cerrarOtrasSesiones: async () => pendiente("cerrarOtrasSesiones", 9),
+      ...cli.sesiones,
     },
     auditoria: {
       async registrar(e) {
@@ -497,7 +423,7 @@ export function reposDemo(): Repos {
           comercialPendiente:
             [...x.COTIZ, ...x.AQ_COT].filter((c: Crudo) => c.estado === "sol").length +
             [...x.DESP, ...x.AQ_DESP].filter((p: Crudo) => p.estado === "prep" || problema(p)).length,
-          clientes: x.CLIENTES_ADM.length,
+          clientes: x.CLIENTES_ADM.filter((c: Crudo) => c.estado === "activo").length,
           sucursales: x.SUC_ADM.filter((s: Crudo) => s.estado !== "inactiva").length,
           malls: x.MALLS_ADM.filter((m: Crudo) => m.estado === "activo").length,
           cuentas: x.CUENTAS_P.length,

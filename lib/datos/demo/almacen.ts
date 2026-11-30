@@ -47,6 +47,15 @@ export interface Almacen {
   auditoria: { fecha: Date; cuentaId: string; accion: string; entidad: string; entidadId: string; detalle: string }[];
   /** Contraseñas fijadas en el demo (cuentaId → sí): solo marca que se cambió; nunca se guarda el texto. */
   clavesCambiadas: Set<string>;
+  /** Mi perfil: foto (data URL ya recortada) y avisos por correo de cada cuenta. */
+  perfiles: Map<string, { foto: string | null; avisos: Record<string, boolean> }>;
+  /** Sesiones de ejemplo del prototipo (SESIONES) que cada cuenta cerró: «cuentaId:id». */
+  sesionesDemoCerradas: Set<string>;
+  /** «Mis cambios» de la campana por cuenta (prototipo: ntMine), lo más nuevo primero. */
+  cambios: Map<string, { id: string; html: string; fecha: string; enlace: string | null }[]>;
+  /** Campana: avisos leídos y preferencias guardadas, por «cuentaId:modo» (cliente y admin van por separado). */
+  notifLeidas: Map<string, Set<string>>;
+  notifPrefs: Map<string, unknown>;
   creado: Date;
 }
 
@@ -93,6 +102,11 @@ function cargar(): Almacen {
     tokens: new Map(),
     auditoria: [],
     clavesCambiadas: new Set(),
+    perfiles: new Map(),
+    sesionesDemoCerradas: new Set(),
+    cambios: new Map(),
+    notifLeidas: new Map(),
+    notifPrefs: new Map(),
     creado: new Date(),
   };
 }
@@ -127,6 +141,12 @@ type ConAlmacen = typeof globalThis & { [clave]?: Almacen };
 export function almacen(): Almacen {
   const g = globalThis as ConAlmacen;
   if (!g[clave]) g[clave] = cargar();
+  // Un almacén creado por una versión anterior (recarga en caliente) recibe los campos nuevos.
+  g[clave].perfiles ??= new Map();
+  g[clave].sesionesDemoCerradas ??= new Set();
+  g[clave].cambios ??= new Map();
+  g[clave].notifLeidas ??= new Map();
+  g[clave].notifPrefs ??= new Map();
   return g[clave];
 }
 
@@ -135,6 +155,10 @@ export function reiniciarAlmacen(): void {
   const g = globalThis as ConAlmacen;
   const antes = g[clave];
   const nuevo = cargar();
-  if (antes) nuevo.sesiones = antes.sesiones;
+  if (antes) {
+    nuevo.sesiones = antes.sesiones;
+    nuevo.cambios = antes.cambios;
+    nuevo.notifPrefs = antes.notifPrefs;
+  }
   g[clave] = nuevo;
 }

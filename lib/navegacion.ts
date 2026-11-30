@@ -16,6 +16,8 @@ export interface ItemNav {
   alerta?: boolean;
   /** Un 0 no se muestra (prototipo: `|| null`). */
   ocultarCero?: boolean;
+  /** false = la sección todavía no está rediseñada: el menú muestra un aviso en vez de navegar (prototipo: `lista`). */
+  lista?: boolean;
 }
 export interface GrupoNav {
   seccion: string | null;
@@ -42,10 +44,11 @@ export const NAV_ADMIN: GrupoNav[] = [
   {
     seccion: "Operación",
     items: [
-      { href: "/panel/visitas", titulo: "Visitas", icono: "cal" },
-      { href: "/panel/tickets", titulo: "Tickets", icono: "tic", contador: "ticketsVigentes", alerta: true },
+      // Segunda mitad del admin: Visitas, Tickets y Problemas todavía sin rediseñar (lista: false).
+      { href: "/panel/visitas", titulo: "Visitas", icono: "cal", lista: false },
+      { href: "/panel/tickets", titulo: "Tickets", icono: "tic", contador: "ticketsVigentes", alerta: true, lista: false },
       { href: "/panel/trabajos-planificados", titulo: "Trabajos planificados", icono: "plan", contador: "trabajosPidenFecha", alerta: true, ocultarCero: true },
-      { href: "/panel/problemas", titulo: "Problemas", icono: "tic", contador: "problemasAbiertos", alerta: true },
+      { href: "/panel/problemas", titulo: "Problemas", icono: "tic", contador: "problemasAbiertos", alerta: true, lista: false },
     ],
   },
   { seccion: "Comercial", items: [{ href: "/panel/cotizaciones", titulo: "Cotizaciones y despachos", icono: "doc", contador: "comercialPendiente", alerta: true, ocultarCero: true }] },
@@ -73,6 +76,19 @@ export function tituloDeRuta(ruta: string): string {
   if (exacto) return exacto.titulo;
   const padre = items.filter((i) => i.href !== "/portal" && i.href !== "/panel" && ruta.startsWith(i.href + "/")).sort((a, b) => b.href.length - a.href.length)[0];
   return padre?.titulo ?? "Dashboard";
+}
+
+/** Ítem del menú de una ruta (o el que la contiene). */
+function itemDe(href: string): ItemNav | undefined {
+  const ruta = href.split("?")[0];
+  const items = [...NAV_CLIENTE, ...NAV_ADMIN].flatMap((g) => g.items);
+  return items.find((i) => i.href === ruta) ?? items.filter((i) => i.href !== "/portal" && i.href !== "/panel" && ruta.startsWith(i.href + "/"))[0];
+}
+
+/** null si la ruta ya está rediseñada; si no, el aviso que se muestra en su lugar (prototipo: navegar con `lista` en false). */
+export function avisoNoLista(href: string): string | null {
+  const it = itemDe(href);
+  return it && it.lista === false ? `«${it.titulo}» aún no está rediseñada.` : null;
 }
 
 /** ¿El ítem está activo para esta ruta? (Dashboard solo en su ruta exacta.) */

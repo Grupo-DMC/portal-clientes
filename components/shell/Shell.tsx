@@ -2,17 +2,45 @@
 import Image from "next/image";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useRef, useState, useTransition } from "react";
+import { createContext, useCallback, useContext, useEffect, useRef, useState, useTransition } from "react";
 import { reiniciarDatosDemo } from "@/app/actions/panel/demo";
 import { entrarVistaCliente, salirVistaCliente } from "@/app/actions/panel/vistaCliente";
 import { salir } from "@/app/actions/sesion";
 import { BotonConfirmar } from "@/components/ui/BotonConfirmar";
 import { ProveedorHoy } from "@/components/ui/Fechas";
 import { atraparTab } from "@/components/ui/foco";
-import { IcCampana, IcCerrar, IcDer, IcMenu, IcModo, IcSalir, IconoMenu } from "@/components/ui/Iconos";
+import { IcCerrar, IcDer, IcMenu, IcModo, IcSalir, IconoMenu } from "@/components/ui/Iconos";
 import { ProveedorToast, useToast } from "@/components/ui/Toast";
+import { BotonCampana, PanelNotificaciones, useCampana } from "./Campana";
 import { iniciales } from "@/lib/datos/reglas/texto";
-import { itemActivo, tituloDeRuta, type GrupoNav } from "@/lib/navegacion";
+import { avisoNoLista, itemActivo, tituloDeRuta, type GrupoNav } from "@/lib/navegacion";
+
+// Título de la barra superior que pone una página (p. ej. la ficha de un cliente
+// muestra su nombre, como el prototipo) y navegación que respeta `lista`.
+const TituloCtx = createContext<(t: string | null) => void>(() => {});
+
+/** La página fija el título de la barra superior mientras está montada. */
+export function useTituloPagina(t: string | null) {
+  const fijar = useContext(TituloCtx);
+  useEffect(() => {
+    fijar(t);
+    return () => fijar(null);
+  }, [t, fijar]);
+}
+
+/** Navega a una ruta; si su sección aún no está rediseñada, muestra el aviso (prototipo: navegar). */
+export function useIrA() {
+  const router = useRouter();
+  const toast = useToast();
+  return useCallback(
+    (href: string) => {
+      const aviso = avisoNoLista(href);
+      if (aviso) toast(aviso);
+      else router.push(href);
+    },
+    [router, toast]
+  );
+}
 
 // Estructura de todas las pantallas (prototipo: .pc-shell): barra lateral de
 // 248 px (cajón bajo 1024 px), barra superior con el título y la campana, el
@@ -54,17 +82,26 @@ function Cuerpo({ modo, grupos, contadores, usuario, cliente, noLeidas, demo, es
   const barra = useRef<HTMLElement>(null);
   const hamburguesa = useRef<HTMLButtonElement>(null);
   const adm = modo === "admin";
-  const titulo = tituloDeRuta(ruta);
+  const [tituloFijo, setTituloFijo] = useState<string | null>(null);
+  const titulo = tituloFijo ?? tituloDeRuta(ruta);
+  const [campanaAbierta, setCampanaAbierta] = useState(false);
+  const campanaEstado = useCampana(modo, noLeidas);
+  const { recargar } = campanaEstado;
   const perfil = adm ? "/panel/perfil" : "/portal/perfil";
 
   // body.adm-on (estilos del modo admin) y título del documento.
+  // Sin limpieza al desmontar: al pasar de un layout a otro, el shell nuevo se monta antes de que
+  // el viejo se desmonte y la limpieza borraría la clase recién puesta. Cada shell fija la suya.
   useEffect(() => {
     document.body.classList.toggle("adm-on", adm);
-    return () => document.body.classList.remove("adm-on");
   }, [adm]);
 
-  // El cajón se cierra al navegar y al pasar a escritorio.
-  useEffect(() => setAbierto(false), [ruta]);
+  // El cajón y la campana se cierran al navegar (el foco vuelve a la campana) y la campana se actualiza.
+  useEffect(() => {
+    setAbierto(false);
+    setCampanaAbierta(false);
+    recargar();
+  }, [ruta, recargar]);
   useEffect(() => {
     const mq = matchMedia("(max-width:1023px)");
     const fn = () => setAbierto(false);
@@ -90,18 +127,21 @@ function Cuerpo({ modo, grupos, contadores, usuario, cliente, noLeidas, demo, es
     return () => document.removeEventListener("keydown", fn);
   });
 
-  const campana = (clase: string) => (
-    <button
-      type="button"
-      className={"pc-ib " + clase}
-      aria-label={noLeidas ? `Notificaciones, ${noLeidas} sin leer` : "Notificaciones"}
-      aria-haspopup="dialog"
-      onClick={() => toast(`«Notificaciones» llega en la fase ${adm ? 22 : 10}.`)}
-    >
-      <IcCampana />
-      {noLeidas > 0 && <span className="sb-bdg ntf-n">{noLeidas}</span>}
-    </button>
-  );
+  const abrirCampana = () => {
+    setAbierto(false);
+    setCampanaAbierta(true);
+  };
+  const cerrarCampana = useCallback(() => {
+    setCampanaAbierta(false);
+    // El panel devuelve el foco al botón que lo abrió; si ese ya no se ve (cajón cerrado), a la campana visible.
+    setTimeout(() => {
+      const a = document.activeElement as HTMLElement | null;
+      if (a && a !== document.body && a.closest("[data-ntopen]") && a.offsetParent !== null && getComputedStyle(a).visibility !== "hidden") return;
+      const visible = [...document.querySelectorAll<HTMLElement>("[data-ntopen]")].find((b) => b.offsetParent !== null && getComputedStyle(b).visibility !== "hidden" && getComputedStyle(b.closest(".sb") ?? b).visibility !== "hidden");
+      visible?.focus({ preventScroll: true });
+    }, 60);
+  }, []);
+  const campana = (clase: string) => <BotonCampana c={campanaEstado} clase={clase} onAbrir={abrirCampana} />;
 
   const reiniciar = () =>
     iniciar(async () => {
@@ -111,6 +151,7 @@ function Cuerpo({ modo, grupos, contadores, usuario, cliente, noLeidas, demo, es
     });
 
   return (
+    <TituloCtx.Provider value={setTituloFijo}>
     <div className={vistaCliente ? "con-vc" : undefined}>
       <div className="pc-shell">
         <aside ref={barra} className={"sb" + (abierto ? " open" : "")} id="sb" aria-label="Menú principal">
@@ -158,9 +199,9 @@ function Cuerpo({ modo, grupos, contadores, usuario, cliente, noLeidas, demo, es
             )}
             {vistaCliente && (
               <form action={salirVistaCliente}>
-                <button type="submit" className="sb-mode adm">
+                <button type="submit" className="sb-mode">
                   <IcModo />
-                  Volver a la administración
+                  Cambiar a vista admin <small>temporal</small>
                 </button>
               </form>
             )}
@@ -177,9 +218,22 @@ function Cuerpo({ modo, grupos, contadores, usuario, cliente, noLeidas, demo, es
                 {g.seccion && <div className="sb-sec">{g.seccion}</div>}
                 {g.items.map((i) => {
                   const n = i.contador ? contadores[i.contador] : undefined;
-                  const ver = n != null && !(i.ocultarCero && n === 0);
+                  // Sin dato (la API no lo trajo) no se muestra número: nunca NaN ni undefined.
+                  const ver = typeof n === "number" && Number.isFinite(n) && n >= 0 && !(i.ocultarCero && n === 0);
                   return (
-                    <Link key={i.href} className="sb-a" href={i.href} aria-current={itemActivo(i.href, ruta) ? "page" : undefined}>
+                    <Link
+                      key={i.href}
+                      className="sb-a"
+                      href={i.href}
+                      aria-current={itemActivo(i.href, ruta) ? "page" : undefined}
+                      onClick={(e) => {
+                        // Sección sin rediseñar: aviso en vez de navegar (prototipo: lista en false).
+                        if (i.lista === false) {
+                          e.preventDefault();
+                          toast(avisoNoLista(i.href) ?? "");
+                        }
+                      }}
+                    >
                       <IconoMenu nombre={i.icono} />
                       <span>{i.titulo}</span>
                       {ver && <span className={"ct" + (i.alerta && n ? " alert" : "")}>{n.toLocaleString("es-CL")}</span>}
@@ -239,6 +293,8 @@ function Cuerpo({ modo, grupos, contadores, usuario, cliente, noLeidas, demo, es
           </footer>
         </div>
       </div>
+      <PanelNotificaciones key={modo + (vistaCliente ?? "")} c={campanaEstado} abierto={campanaAbierta} onCerrar={cerrarCampana} grupos={grupos} />
     </div>
+    </TituloCtx.Provider>
   );
 }

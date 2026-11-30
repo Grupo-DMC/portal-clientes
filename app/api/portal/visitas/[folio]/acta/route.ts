@@ -55,6 +55,8 @@ export async function GET(_req: Request, { params }: { params: Promise<{ folio: 
       firma,
       fotos,
     });
+    // «Mis cambios»: descargaste el acta (prototipo: ntMine). Si falla, la descarga sigue.
+    await repos.notificaciones.registrarCambio(ctx, `descargaste el acta <b>${v.folio}</b>`, `/portal/visitas/${encodeURIComponent(v.folio)}`).catch(() => {});
     return new Response(new Uint8Array(pdf), {
       headers: {
         "Content-Type": "application/pdf",

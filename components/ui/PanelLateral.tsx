@@ -1,5 +1,5 @@
 "use client";
-import { useId, useRef } from "react";
+import { useEffect, useId, useRef } from "react";
 import { atraparTab, useDialogo } from "./foco";
 import { IcCerrar, IcDer, IcIzq } from "./Iconos";
 
@@ -32,6 +32,21 @@ export function PanelLateral(p: PropsPanelLateral) {
   const cerrar = useRef<HTMLButtonElement>(null);
   const idT = useId();
   useDialogo(p.abierto, raiz, cerrar);
+  // Escape también cierra cuando el foco quedó fuera del panel (p. ej. en el body
+  // tras cerrar un formulario abierto desde él): solo el panel de más arriba y si
+  // no hay un modal encima.
+  const onCerrar = p.onCerrar;
+  useEffect(() => {
+    if (!p.abierto) return;
+    const fn = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented || document.querySelector(".ed-mo")) return;
+      const abiertos = [...document.querySelectorAll(".vs-sheet")];
+      if (abiertos[abiertos.length - 1] !== raiz.current || raiz.current?.contains(document.activeElement)) return;
+      onCerrar();
+    };
+    document.addEventListener("keydown", fn);
+    return () => document.removeEventListener("keydown", fn);
+  }, [p.abierto, onCerrar]);
   if (!p.abierto) return null;
   const titulo = (
     <div>

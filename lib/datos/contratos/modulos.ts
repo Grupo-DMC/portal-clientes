@@ -170,7 +170,10 @@ export interface Trabajo {
   tecnico: PersonaDmc;
   apoyo: PersonaDmc | null;
   estado: EstadoTrabajo;
+  /** Fecha preferida ("" = cualquiera cercana) y motivo, cuando el cliente pidió otra fecha. */
   pedido: { fecha: Fecha; motivo: string } | null;
+  /** Ticket que originó la visita (origen «tk»). */
+  ticketId: string | null;
 }
 
 // ── Cotizaciones ────────────────────────────────────────────────────────────
@@ -194,6 +197,11 @@ export interface Cotizacion {
   estado: EstadoCotizacion;
   items: ItemCotizacion[];
   observaciones: string;
+  aprobacion: { fecha: FechaHora; por: string; oc: string; horario: string } | null;
+  rechazo: { fecha: FechaHora; motivo: string; comentario: string } | null;
+  anulacion: { fecha: FechaHora } | null;
+  /** Solo las solicitudes (estado «sol»): lo que pidió el cliente. */
+  solicitud: { que: string[]; detalle: string; cuando: string; por: string } | null;
 }
 
 // ── Despachos ───────────────────────────────────────────────────────────────
@@ -205,6 +213,7 @@ export interface Despacho {
   sucursalId: string | null;
   estado: EstadoDespacho;
   fecha: FechaHora | null;
+  /** Ventana de entrega («09:00–12:00») o «Lo lleva el técnico el día del trabajo». */
   franja: string;
   transporte: string;
   seguimiento: string;
@@ -213,6 +222,8 @@ export interface Despacho {
   conforme: boolean | null;
   problema: { tipo: string; detalle: string; resuelto: FechaHora | null; nota: string } | null;
   items: ItemCotizacion[];
+  /** Trabajo planificado al que va el despacho (cuando lo lleva el técnico). */
+  trabajoId: string | null;
 }
 
 // ── Cuentas del portal ──────────────────────────────────────────────────────
@@ -275,8 +286,28 @@ export interface Notificacion {
   detalle: string;
   fecha: FechaHora;
   etiqueta: string;
+  /** «desde el celular», «desde el portal»… ("" si no aplica). */
+  origen: string;
   leida: boolean;
   enlace: string | null;
+}
+
+/** Qué hace la campana con cada evento: suma al número, solo lo lista o no lo muestra. */
+export type PrefEvento = "avisar" | "mostrar" | "ocultar";
+export interface PreferenciasNotif {
+  /** Mostrar «Mis cambios» (nunca suman al número). */
+  propios: boolean;
+  /** Avisos del navegador en este equipo. */
+  navegador: boolean;
+  sonido: boolean;
+  ev: Record<string, PrefEvento>;
+}
+/** Lo que entrega GET /portal/notificaciones (o /admin/notificaciones): la lista y las preferencias guardadas de ese modo. */
+export interface BandejaNotif {
+  modo: "cliente" | "admin";
+  /** Avisos y «Mis cambios» (evento «mio»), en cualquier orden. */
+  lista: Notificacion[];
+  preferencias: PreferenciasNotif;
 }
 
 // ── Perfil y sesiones ───────────────────────────────────────────────────────
@@ -289,6 +320,8 @@ export interface Perfil {
   alcanceTexto: string;
   foto: string | null;
   dosPasos: boolean;
+  /** Avisos por correo (visitas, tickets, garantía). */
+  avisos: Record<string, boolean>;
 }
 export interface SesionAbierta {
   id: string;
@@ -327,4 +360,132 @@ export interface ContadoresAdmin {
   sucursales: number;
   malls: number;
   cuentas: number;
+}
+
+// ── Administración (vista de admin, fases 11 y 17 a 21) ─────────────────────
+// Formas que usan las pantallas del panel. Siguen al prototipo (CLIENTES_ADM,
+// SUC_ADM, MALLS_ADM, CUENTAS_P, SOLIC y ADM).
+
+export interface ClienteAdm {
+  id: string;
+  nombre: string;
+  razonSocial: string;
+  rut: string;
+  marcas: string[];
+  sucursales: number;
+  cuentas: number;
+  visitasAnio: number;
+  ultimaVisita: Fecha | null;
+  /** null = sin indicar. */
+  planCalibracion: boolean | null;
+  garantiaMeses: number | null;
+  prueba: boolean;
+  estado: "activo" | "inactivo";
+  logo: string | null;
+  notas: string;
+}
+
+export interface ProblemaSucursal {
+  tipo: string;
+  folio: string;
+  fecha: Fecha;
+  nota: string;
+}
+
+export type EstadoSucursalAdm = "activa" | "observaciones" | "inactiva";
+export interface SucursalAdm {
+  id: string;
+  clienteId: string;
+  nombre: string;
+  marca: string;
+  codigo: string;
+  mallId: string | null;
+  mall: string | null;
+  direccion: string;
+  comuna: string;
+  region: string;
+  telefono: string;
+  instalacion: Fecha | null;
+  remota: boolean | null;
+  garantiaMeses: number | null;
+  /** Plan de calibración propio (cuando su cliente no está en plan). */
+  planPropio: boolean | null;
+  estado: EstadoSucursalAdm;
+  notas: string;
+  ultimaVisita: Fecha | null;
+  visitasAnio: number;
+  /** Fechas de las visitas del año en curso (gráfico por mes de la ficha del cliente). */
+  visitasFechas: Fecha[];
+  garantiaHasta: Fecha | null;
+  /** Problemas abiertos. */
+  problemas: ProblemaSucursal[];
+}
+
+export interface MallAdm {
+  id: string;
+  nombre: string;
+  /** Otras formas en que aparece escrito («Mallplaza X»). */
+  alias: string[];
+  direccion: string | null;
+  comuna: string;
+  region: string;
+  estado: "activo" | "inactivo";
+  sucursales: string[];
+  clientes: string[];
+  problemas: number;
+  visitasAnio: number;
+}
+
+export interface SolicitudClaveAdm {
+  id: string;
+  cuentaId: string;
+  pedida: FechaHora;
+  canal: string;
+  estado: "pendiente" | "atendida" | "descartada";
+  resultado: string;
+}
+
+export interface DashboardAdm {
+  correo: string;
+  clientesActivos: number;
+  clientesInactivos: number;
+  sucursales: number;
+  malls: number;
+  cuentas: number;
+  problemas: number;
+  /** 12 meses: [mes corto, visitas]. */
+  meses: [string, number][];
+  tipos: [string, number][];
+  top: [string, number][];
+  edad: [string, number, string][];
+  /** [días desde hoy, minutos o null (todo el día), cliente, sucursal, técnico, motivo, estado]. */
+  prox: [number, number | null, string, string, string, string, string | null][];
+  /** [folio, fecha, cliente, sucursal, tipos, nota]. */
+  probs: [string, Fecha, string, string, string[], string][];
+  /** [hh:mm, quién, qué (con <b>), «yo» o «técnico»]. */
+  act: [string, string, string, string][];
+}
+
+export interface PerfilAdm {
+  nombre: string;
+  correo: string;
+  usuario: string;
+  telefono: string;
+  cargo: string;
+  foto: string | null;
+  rol: string;
+  alcance: string;
+  creada: Fecha;
+  ingreso: FechaHora;
+  dosPasos: boolean;
+  avisos: { k: string; t: string; s: string; on: boolean }[];
+}
+
+/** «Mis cambios» de la campana (prototipo: ntMine). */
+export interface CambioPropio {
+  id: string;
+  /** Texto con <b> como único marcado. */
+  html: string;
+  fecha: FechaHora;
+  enlace: string | null;
 }

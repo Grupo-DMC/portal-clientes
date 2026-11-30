@@ -14,25 +14,33 @@
 // Los que todavía no tienen su fase responden PendienteDeFase (ver errores.ts).
 import type { Contexto, Fecha, FechaHora, Pagina, RangoFechas, Resultado } from "./contratos/comun";
 import type {
+  CambioPropio,
+  ClienteAdm,
   CuentaDemo,
   CuentaPortal,
   Cliente,
   ContadoresAdmin,
   ContadoresCliente,
   Cotizacion,
+  DashboardAdm,
   Despacho,
   EstadoProblema,
   Evidencia,
   EventoAuditoria,
   Garantia,
-  Mall,
-  Notificacion,
+  MallAdm,
+  BandejaNotif,
+  PreferenciasNotif,
   Perfil,
+  PerfilAdm,
+  PrioridadTicket,
   Problema,
   RolPortal,
   SesionAbierta,
   SolicitudClave,
+  SolicitudClaveAdm,
   Sucursal,
+  SucursalAdm,
   Ticket,
   Trabajo,
   Visita,
@@ -44,12 +52,12 @@ export interface ClientesRepo {
   obtenerCliente(ctx: Contexto): Promise<Cliente | null>;
   /** Plan de garantía del cliente de la sesión; null = sin plan registrado. */
   obtenerGarantia(ctx: Contexto): Promise<Garantia | null>;
-  listarClientes(ctx: Contexto): Promise<Cliente[]>;
-  detalleCliente(ctx: Contexto, id: string): Promise<Cliente | null>;
-  crearCliente(ctx: Contexto, datos: Record<string, unknown>): Promise<Resultado<{ id: string }>>;
-  actualizarCliente(ctx: Contexto, id: string, datos: Record<string, unknown>): Promise<Resultado>;
-  desactivarCliente(ctx: Contexto, id: string, opciones: { sucursales: boolean }): Promise<Resultado>;
-  activarCliente(ctx: Contexto, id: string): Promise<Resultado>;
+  crearCliente(ctx: Contexto, datos: DatosCliente): Promise<Resultado<{ id: string }>>;
+  actualizarCliente(ctx: Contexto, id: string, datos: DatosCliente): Promise<Resultado>;
+  /** Con `sucursales`, desactiva también las activas (vuelven al activarlo). Devuelve cuántas cambiaron. */
+  desactivarCliente(ctx: Contexto, id: string, opciones: { sucursales: boolean }): Promise<Resultado<{ sucursales: number }>>;
+  activarCliente(ctx: Contexto, id: string): Promise<Resultado<{ sucursales: number }>>;
+  /** Logo ya ajustado a 256 px en el navegador (PNG) o SVG. */
   subirLogoCliente(ctx: Contexto, id: string, imagen: { mime: string; bytes: Uint8Array }): Promise<Resultado>;
   quitarLogoCliente(ctx: Contexto, id: string): Promise<Resultado>;
 }
@@ -57,16 +65,17 @@ export interface ClientesRepo {
 export interface SucursalesRepo {
   listarSucursales(ctx: Contexto): Promise<Sucursal[]>;
   detalleSucursal(ctx: Contexto, id: string): Promise<Sucursal | null>;
-  crearSucursal(ctx: Contexto, datos: Record<string, unknown>): Promise<Resultado<{ id: string }>>;
-  actualizarSucursal(ctx: Contexto, id: string, datos: Record<string, unknown>): Promise<Resultado>;
+  crearSucursal(ctx: Contexto, datos: DatosSucursal): Promise<Resultado<{ id: string }>>;
+  actualizarSucursal(ctx: Contexto, id: string, datos: DatosSucursal): Promise<Resultado>;
   desactivarSucursal(ctx: Contexto, id: string): Promise<Resultado>;
-  activarSucursal(ctx: Contexto, id: string): Promise<Resultado>;
+  /** `aviso` cuando su cliente sigue inactivo. */
+  activarSucursal(ctx: Contexto, id: string): Promise<Resultado<{ aviso?: string }>>;
 }
 
 export interface MallsRepo {
-  listarMalls(ctx: Contexto): Promise<Mall[]>;
-  crearMall(ctx: Contexto, datos: Record<string, unknown>): Promise<Resultado<{ id: string }>>;
-  actualizarMall(ctx: Contexto, id: string, datos: Record<string, unknown>): Promise<Resultado>;
+  listarMalls(ctx: Contexto): Promise<MallAdm[]>;
+  crearMall(ctx: Contexto, datos: DatosMall): Promise<Resultado<{ id: string }>>;
+  actualizarMall(ctx: Contexto, id: string, datos: DatosMall): Promise<Resultado>;
   desactivarMall(ctx: Contexto, id: string): Promise<Resultado>;
   activarMall(ctx: Contexto, id: string): Promise<Resultado>;
 }
@@ -99,7 +108,9 @@ export interface ProblemasRepo {
 
 export interface TicketsRepo {
   listarTickets(ctx: Contexto): Promise<Ticket[]>;
-  crearTicket(ctx: Contexto, datos: Record<string, unknown>): Promise<Resultado<{ id: string }>>;
+  /** Contacto sugerido por tienda (su jefe de tienda activo), para el reporte rápido. */
+  contactosSugeridos(ctx: Contexto): Promise<Record<string, { nombre: string; telefono: string }>>;
+  crearTicket(ctx: Contexto, datos: DatosTicket): Promise<Resultado<{ id: string }>>;
   confirmarSolucion(ctx: Contexto, id: string): Promise<Resultado>;
   sigueFallando(ctx: Contexto, id: string, detalle: string): Promise<Resultado>;
   crearTicketParaCliente(ctx: Contexto, datos: Record<string, unknown>): Promise<Resultado<{ id: string }>>;
@@ -111,6 +122,36 @@ export interface TicketsRepo {
   reabrirTicket(ctx: Contexto, id: string): Promise<Resultado>;
   enviarMensajeTicket(ctx: Contexto, id: string, texto: string): Promise<Resultado>;
 }
+
+export interface DatosTicket {
+  sucursal: string;
+  tipos: string[];
+  prioridad: PrioridadTicket;
+  descripcion: string;
+  contacto: string;
+  /** 9 dígitos, sin +56. */
+  telefono: string;
+  adjuntos: number;
+}
+
+/** Cuenta nueva desde Credenciales de locales. */
+export interface DatosCuenta {
+  rol: string;
+  /** Rol de una tienda: la tienda; de varias: las regiones. */
+  tienda?: string;
+  regiones?: string[];
+  usuario?: string;
+  nombre?: string;
+  correo: string;
+  telefono?: string;
+  entrega: "inv" | "tmp";
+}
+
+/** Cambios a una cuenta (un bloque a la vez, como el panel). */
+export type CambiosCuenta =
+  | { rol: string }
+  | { alcance: { t: "todo" | "regiones" | "sucursales"; v: string[] } }
+  | { datos: { nombre?: string; usuario?: string; correo: string; telefono: string } };
 
 export interface TrabajosRepo {
   listarTrabajos(ctx: Contexto, rango?: RangoFechas): Promise<Trabajo[]>;
@@ -158,8 +199,8 @@ export interface CuentasRepo {
   listarCuentas(ctx: Contexto): Promise<CuentaPortal[]>;
   listarRoles(ctx: Contexto): Promise<RolPortal[]>;
   listarSolicitudesClave(ctx: Contexto): Promise<SolicitudClave[]>;
-  crearCuenta(ctx: Contexto, datos: Record<string, unknown>): Promise<Resultado<{ id: string; claveTemporal?: string }>>;
-  actualizarCuenta(ctx: Contexto, id: string, cambios: Record<string, unknown>): Promise<Resultado>;
+  crearCuenta(ctx: Contexto, datos: DatosCuenta): Promise<Resultado<{ id: string; claveTemporal?: string }>>;
+  actualizarCuenta(ctx: Contexto, id: string, cambios: CambiosCuenta): Promise<Resultado<{ aviso?: string }>>;
   enviarEnlaceClave(ctx: Contexto, id: string): Promise<Resultado>;
   /** Devuelve la clave temporal UNA vez; se guarda solo su hash. */
   generarClaveTemporal(ctx: Contexto, id: string): Promise<Resultado<{ clave: string }>>;
@@ -176,17 +217,25 @@ export interface CuentasRepo {
   tokenVigente(token: string): Promise<boolean>;
 }
 
+/**
+ * Campana. El modo sale del contexto: el admin fuera de la vista cliente ve los
+ * avisos de la administración; el cliente (y el admin en la vista cliente), los
+ * de su empresa. Cada modo tiene su lista, sus leídos y sus preferencias.
+ */
 export interface NotificacionesRepo {
-  listarNotificaciones(ctx: Contexto): Promise<Notificacion[]>;
+  bandeja(ctx: Contexto): Promise<BandejaNotif>;
   noLeidas(ctx: Contexto): Promise<number>;
   marcarLeida(ctx: Contexto, id: string): Promise<Resultado>;
   marcarTodasLeidas(ctx: Contexto): Promise<Resultado>;
-  guardarPreferencias(ctx: Contexto, preferencias: Record<string, unknown>): Promise<Resultado>;
+  guardarPreferencias(ctx: Contexto, preferencias: PreferenciasNotif): Promise<Resultado>;
+  /** «Mis cambios»: lo que hizo la cuenta. Nace leído y nunca suma al número. `html` con <b> como único marcado y los nombres ya escapados. */
+  registrarCambio(ctx: Contexto, html: string, enlace: string | null): Promise<void>;
 }
 
 export interface PerfilRepo {
   obtenerPerfil(ctx: Contexto): Promise<Perfil>;
   actualizarPerfil(ctx: Contexto, datos: { nombre: string; correo: string; telefono: string; cargo?: string }): Promise<Resultado>;
+  /** Foto ya recortada a 256 px en el navegador. */
   subirFoto(ctx: Contexto, imagen: { mime: string; bytes: Uint8Array }): Promise<Resultado>;
   quitarFoto(ctx: Contexto): Promise<Resultado>;
   guardarAvisosCorreo(ctx: Contexto, avisos: Record<string, boolean>): Promise<Resultado>;
@@ -205,6 +254,89 @@ export interface SesionesRepo {
 export interface AuditoriaRepo {
   registrar(evento: Omit<EventoAuditoria, "fecha">): Promise<void>;
   listar(ctx: Contexto, filtro?: { accion?: string }): Promise<Pagina<EventoAuditoria>>;
+}
+
+// ── Administración ──────────────────────────────────────────────────────────
+export interface DatosCliente {
+  razonSocial: string;
+  rut: string;
+  nombre: string;
+  /** Vacío = el nombre fantasía como única marca. */
+  marcas: string[];
+  planCalibracion: boolean | null;
+  garantiaMeses: number | null;
+  estado: "activo" | "inactivo";
+  notas: string;
+  /** Logo como data URL (PNG de 256 px o SVG); null = sin logo; undefined = no cambia. */
+  logo?: string | null;
+}
+
+export interface DatosSucursal {
+  clienteId: string;
+  marca: string;
+  /** null = a la calle. */
+  mallId: string | null;
+  nombre: string;
+  direccion: string;
+  comuna: string;
+  region: string;
+  codigo: string;
+  /** 9 dígitos o "". */
+  telefono: string;
+  instalacion: Fecha | null;
+  remota: boolean | null;
+  garantiaMeses: number | null;
+  planPropio: boolean | null;
+  estado: "activa" | "observaciones" | "inactiva";
+  notas: string;
+}
+
+export interface DatosMall {
+  nombre: string;
+  direccion: string;
+  comuna: string;
+  region: string;
+  estado: "activo" | "inactivo";
+}
+
+/** Cuenta nueva creada por el admin (para cualquier cliente). */
+export interface DatosCuentaAdm {
+  clienteId: string;
+  nombre: string;
+  correo: string;
+  telefono: string;
+  rol: string;
+  alcance: { t: "todo" | "regiones" | "sucursales"; v: string[] };
+  entrega: "inv" | "tmp";
+}
+
+/** Lecturas y acciones propias de la vista de administración (todos los clientes). Solo admin, fuera de la vista cliente. */
+export interface PanelRepo {
+  dashboard(ctx: Contexto): Promise<DashboardAdm>;
+  listarClientes(ctx: Contexto): Promise<ClienteAdm[]>;
+  listarSucursales(ctx: Contexto): Promise<SucursalAdm[]>;
+  /** Comunas conocidas y su región (formularios y filtros). */
+  comunas(ctx: Contexto): Promise<Record<string, string>>;
+  regiones(ctx: Contexto): Promise<string[]>;
+  listarCuentas(ctx: Contexto): Promise<CuentaPortal[]>;
+  listarRoles(ctx: Contexto): Promise<RolPortal[]>;
+  listarSolicitudes(ctx: Contexto): Promise<SolicitudClaveAdm[]>;
+  crearCuenta(ctx: Contexto, datos: DatosCuentaAdm): Promise<Resultado<{ id: string; claveTemporal?: string }>>;
+  actualizarCuenta(ctx: Contexto, id: string, cambios: CambiosCuenta): Promise<Resultado<{ aviso?: string }>>;
+  /** Reenvía la invitación (si no la activó) o manda un enlace para crear una contraseña nueva. */
+  enviarEnlaceClave(ctx: Contexto, id: string): Promise<Resultado<{ invitacion: boolean }>>;
+  generarClaveTemporal(ctx: Contexto, id: string): Promise<Resultado<{ clave: string }>>;
+  suspenderCuenta(ctx: Contexto, id: string): Promise<Resultado>;
+  reactivarCuenta(ctx: Contexto, id: string): Promise<Resultado>;
+  eliminarCuenta(ctx: Contexto, id: string): Promise<Resultado>;
+  atenderSolicitud(ctx: Contexto, id: string, como: "enlace" | "temporal" | "descartar"): Promise<Resultado<{ clave?: string }>>;
+  perfil(ctx: Contexto): Promise<PerfilAdm>;
+  guardarPerfil(ctx: Contexto, datos: { nombre: string; correo: string; telefono: string; cargo: string }): Promise<Resultado>;
+  guardarAviso(ctx: Contexto, clave: string, activo: boolean): Promise<Resultado>;
+  dosPasos(ctx: Contexto, activa: boolean): Promise<Resultado>;
+  /** «Mis cambios» de la campana, lo más nuevo primero. */
+  misCambios(ctx: Contexto): Promise<CambioPropio[]>;
+  registrarCambio(ctx: Contexto, html: string, enlace: string | null): Promise<void>;
 }
 
 /** Contadores de la barra lateral (los arma la implementación con sus propios datos). */
@@ -234,6 +366,7 @@ export interface Repos {
   sesiones: SesionesRepo;
   auditoria: AuditoriaRepo;
   navegacion: NavegacionRepo;
+  panel: PanelRepo;
   /** null fuera del modo demo. */
   demo: DemoRepo | null;
 }

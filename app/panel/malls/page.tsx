@@ -1,7 +1,18 @@
-import { SeccionPendiente } from "@/components/shell/SeccionPendiente";
+import { ProveedorAdmin } from "@/components/panel/comun";
+import { Malls } from "@/components/panel/malls/Malls";
+import { cargarDatosAdmin } from "@/components/panel/servidor";
+import { contextoPanel } from "@/lib/server/contexto";
 
 export const metadata = { title: "Malls" };
 
-export default function Pagina() {
-  return <SeccionPendiente superficie="panel" ruta="/panel/malls" titulo="Malls" fase={19} descripcion="Los malls y las sucursales que tienen." />;
+/* Malls (prototipo: data-view="adm-malls"). ?id= abre el detalle de un mall. */
+export default async function Pagina({ searchParams }: { searchParams: Promise<{ id?: string }> }) {
+  const ctx = await contextoPanel();
+  const [sp, datos] = await Promise.all([searchParams, cargarDatosAdmin(ctx)]);
+  const id = typeof sp.id === "string" && datos.malls.some((m) => m.id === sp.id) ? sp.id : null;
+  return (
+    <ProveedorAdmin datos={datos}>
+      <Malls idInicial={id} />
+    </ProveedorAdmin>
+  );
 }
