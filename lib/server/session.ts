@@ -18,6 +18,14 @@ export type Payload = {
   sv?: number;
   /** «Recordarme»: la cookie es persistente. */
   r?: boolean;
+  /** Id de la sesión en el servidor (se puede revocar desde «Sesiones abiertas»). */
+  s?: string;
+  /** Modo demo: id de la cuenta demo. */
+  d?: string;
+  /** Admin en la vista cliente: id del cliente que está mirando (todo en solo lectura). */
+  vc?: string;
+  /** Admin: «Mostrar RUT completos» encendido en esta sesión. */
+  rc?: boolean;
 };
 
 const DEV_SECRET = "dev-only-secret-change-me-dev-only-secret";
@@ -66,6 +74,16 @@ export async function setSessionHasta(p: Omit<Payload, "exp">, exp: number, pers
   // Restos del flujo anterior de varios pasos.
   jar.delete(LEGACY_PENDING);
 }
+/** Reemite la cookie con cambios (vista cliente, RUT completos), conservando vencimiento y «recordarme». */
+export async function actualizarSesion(cambios: Partial<Omit<Payload, "exp" | "k" | "id">>): Promise<Payload | null> {
+  const actual = await getSession();
+  if (!actual) return null;
+  const { exp, ...resto } = actual;
+  const nuevo = { ...resto, ...cambios };
+  await setSessionHasta(nuevo, exp, Boolean(actual.r));
+  return { ...nuevo, exp };
+}
+
 export async function getSession(): Promise<Payload | null> {
   const p = decode((await cookies()).get(SESSION_COOKIE)?.value);
   return p && (p.k === "panel" || p.k === "portal") ? p : null;

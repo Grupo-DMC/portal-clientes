@@ -1,11 +1,14 @@
 import { redirect } from "next/navigation";
+import { inicioCliente } from "@/lib/datos/reglas/permisos";
 import { inicioEquipo } from "@/lib/mantenimiento";
-import { sesionVigente } from "@/lib/server/portalSesion";
+import { obtenerContexto } from "@/lib/server/contexto";
 
-/* Entrada única: no tiene UI propia, solo envía a cada quien a su sitio. */
-export default async function Home() {
-  const ses = await sesionVigente().catch(() => null);
-  if (ses?.tipo === "panel") redirect(inicioEquipo());
-  if (ses?.tipo === "portal") redirect("/portal");
-  redirect("/login");
+export const dynamic = "force-dynamic";
+
+/* Entrada única: envía a cada quien a su sitio según la sesión. */
+export default async function Inicio() {
+  const ctx = await obtenerContexto();
+  if (!ctx) redirect("/login");
+  if (ctx.tipo === "admin") redirect(ctx.vistaCliente ? "/portal" : inicioEquipo());
+  redirect(inicioCliente(ctx.permisos));
 }

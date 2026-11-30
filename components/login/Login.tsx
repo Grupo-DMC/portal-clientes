@@ -12,8 +12,18 @@ import s from "./login.module.css";
 
 type View = { name: "login" | "recover"; email: string } | { name: "done"; to: string };
 
+/** Cuenta demo para «Entrar como» (solo con DATA_SOURCE=demo). */
+export type CuentaEntrarComo = { id: string; nombre: string; detalle: string; acceso: string };
+
 /** Login único de Grupo DMC. Vistas: iniciar sesión, recuperar contraseña y acceso correcto. */
-export default function Login({ loggedOut = false }: { loggedOut?: boolean }) {
+export default function Login({
+  loggedOut = false, avisoDemo = false, cuentasDemo = [],
+}: {
+  loggedOut?: boolean;
+  /** Modo demo fuera de localhost: aviso de que no se usen datos reales. */
+  avisoDemo?: boolean;
+  cuentasDemo?: CuentaEntrarComo[];
+}) {
   const [view, setView] = useState<View>({ name: "login", email: "" });
   const [showNotice, setShowNotice] = useState(loggedOut);
   const wavesRef = useRef<WavesHandle>(null);
@@ -39,6 +49,7 @@ export default function Login({ loggedOut = false }: { loggedOut?: boolean }) {
       <BrandPanel wavesRef={wavesRef} />
 
       <main className={s.panel}>
+        {avisoDemo && <p className={s.demoBar} role="note">Entorno de demostración: no usar datos reales</p>}
         <div className={s.stage}>
           <section className={s.formWrap} ref={wrapRef}>
             <Image className={s.logo} src="/login/logo-dmc.png" alt="Grupo DMC, Ideas Tecnológicas de Seguridad" width={561} height={199} priority />
@@ -46,6 +57,7 @@ export default function Login({ loggedOut = false }: { loggedOut?: boolean }) {
             {view.name === "login" && (
               <LoginForm
                 initialEmail={view.email}
+                cuentasDemo={cuentasDemo}
                 notice={showNotice ? "Cerraste sesión correctamente." : undefined}
                 onShake={shake}
                 onForgot={(e) => go("recover", e)}
@@ -56,7 +68,7 @@ export default function Login({ loggedOut = false }: { loggedOut?: boolean }) {
               />
             )}
             {view.name === "recover" && (
-              <RecoverForm initialEmail={view.email} onShake={shake} onBack={() => go("login", view.email)} />
+              <RecoverForm initialEmail={view.email} demo={cuentasDemo.length > 0} onShake={shake} onBack={() => go("login", view.email)} />
             )}
             {view.name === "done" && <SuccessView to={view.to} />}
           </section>

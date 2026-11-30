@@ -1,0 +1,36 @@
+/* Tailwind 4 SIN su reset (preflight): el sistema visual del prototipo asume
+   los estilos por defecto del navegador y el reset los cambiaría (márgenes de
+   títulos, listas, imágenes). Quedan disponibles el tema y las utilidades,
+   con los tokens del prototipo (app/estilos/prototipo.css, :root). */
+@layer theme, base, components, utilities;
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/utilities.css" layer(utilities);
+
+@theme inline {
+  --color-purple: var(--purple);
+  --color-purple-hover: var(--purple-hover);
+  --color-purple-deep: var(--purple-deep);
+  --color-lilac: var(--lilac);
+  --color-lilac-soft: var(--lilac-soft);
+  --color-lilac-line: var(--lilac-line);
+  --color-paper: var(--paper);
+  --color-canvas: var(--canvas);
+  --color-ink: var(--ink);
+  --color-muted: var(--muted);
+  --color-line: var(--line);
+  --color-track: var(--track);
+  --color-grey: var(--grey);
+  --color-amber: var(--amber);
+  --color-amber-soft: var(--amber-soft);
+  --color-amber-bar: var(--amber-bar);
+  --color-red: var(--red);
+  --color-red-soft: var(--red-soft);
+  --color-green: var(--green);
+  --color-green-soft: var(--green-soft);
+  --font-sans: var(--f-figtree), system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-display: var(--f-outfit), sans-serif;
+  --radius-card: 16px;
+  --radius-menu: 14px;
+  --radius-btn: 10px;
+  --shadow-menu: 0 12px 32px rgba(35, 26, 41, 0.12);
+}

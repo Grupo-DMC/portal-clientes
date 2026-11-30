@@ -1,16 +1,20 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { iniciarSesion } from "@/app/actions/auth";
+import { entrarComo, ingresar, type ResultadoLogin } from "@/app/actions/sesion";
 import { Banner, PasswordField, SubmitButton, TextField } from "./Field";
-import { validateEmail } from "./validation";
+import type { CuentaEntrarComo } from "./Login";
 import s from "./login.module.css";
 
+const FALLO = "No pudimos iniciar sesión. Inténtalo nuevamente en unos minutos.";
+
 export default function LoginForm({
-  initialEmail = "", notice, onSuccess, onForgot, onShake,
+  initialEmail = "", notice, cuentasDemo = [], onSuccess, onForgot, onShake,
 }: {
   initialEmail?: string;
   notice?: string;
+  /** Solo con DATA_SOURCE=demo: cuentas para «Entrar como». */
+  cuentasDemo?: CuentaEntrarComo[];
   onSuccess: (to: string) => void;
   onForgot: (email: string) => void;
   onShake: () => void;
@@ -21,6 +25,7 @@ export default function LoginForm({
   const [errors, setErrors] = useState<{ email?: string; password?: string }>({});
   const [alert, setAlert] = useState("");
   const [loading, setLoading] = useState(false);
+  const [demoId, setDemoId] = useState("");
   const emailRef = useRef<HTMLInputElement>(null);
   const passRef = useRef<HTMLInputElement>(null);
   const titleRef = useRef<HTMLHeadingElement>(null);
@@ -34,12 +39,30 @@ export default function LoginForm({
     setAlert("");
   };
 
+  /** Muestra el resultado del servidor: entra, o deja el error donde corresponde. */
+  function mostrar(res: ResultadoLogin): boolean {
+    if (res.step === "done") {
+      onSuccess(res.to);
+      return true;
+    }
+    const next = { email: res.campos?.identificador ?? "", password: res.campos?.clave ?? "" };
+    setErrors(next);
+    setAlert(res.error ?? "");
+    if (next.email) emailRef.current?.focus();
+    else {
+      setPassword("");
+      passRef.current?.focus();
+    }
+    onShake();
+    return false;
+  }
+
   async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     if (loading) return;
     setAlert("");
-    const mail = email.trim().toLowerCase();
-    const next = { email: validateEmail(mail), password: password ? "" : "Ingresa tu contraseña." };
+    const id = email.trim();
+    const next = { email: id ? "" : "Ingresa tu correo o usuario.", password: password ? "" : "Ingresa tu contraseña." };
     setErrors(next);
     if (next.email || next.password) {
       (next.email ? emailRef : passRef).current?.focus();
@@ -49,22 +72,29 @@ export default function LoginForm({
 
     setLoading(true);
     try {
-      const res = await iniciarSesion({ email: mail, password, remember });
-      if (res.step === "done") {
-        onSuccess(res.to);
-        return;
-      }
-      setAlert(res.error);
-      setPassword("");
-      passRef.current?.focus();
-      onShake();
+      if (mostrar(await ingresar({ identificador: id, clave: password, recordar: remember }))) return;
     } catch {
-      setAlert("No pudimos iniciar sesión. Inténtalo nuevamente en unos minutos.");
+      setAlert(FALLO);
       setPassword("");
       passRef.current?.focus();
       onShake();
     } finally {
       setLoading(false);
+    }
+  }
+
+  async function comoDemo(cuenta: string) {
+    if (loading || demoId) return;
+    setAlert("");
+    setErrors({});
+    setDemoId(cuenta);
+    try {
+      if (mostrar(await entrarComo({ cuenta, recordar: remember }))) return;
+    } catch {
+      setAlert(FALLO);
+      onShake();
+    } finally {
+      setDemoId("");
     }
   }
 
@@ -80,10 +110,9 @@ export default function LoginForm({
         <TextField
           ref={emailRef}
           id="email"
-          name="email"
-          label="Correo"
+          name="identificador"
+          label="Correo o usuario"
           icon="user"
-          inputMode="email"
           autoComplete="username"
           autoCapitalize="none"
           spellCheck={false}
@@ -110,7 +139,7 @@ export default function LoginForm({
             <input type="checkbox" id="remember" checked={remember} onChange={(e) => setRemember(e.target.checked)} />
             <span>Mantener sesión</span>
           </label>
-          <button className={s.link} type="button" onClick={() => onForgot(email.trim())}>
+          <button className={s.link} type="button" onClick={() => onForgot(email.trim().includes("@") ? email.trim() : "")}>
             ¿Olvidaste tu contraseña?
           </button>
         </div>
@@ -119,6 +148,24 @@ export default function LoginForm({
       </form>
 
       <p className={s.help}>¿Problemas para ingresar? Contacta al área de TI de Grupo DMC o a tu ejecutivo de cuenta.</p>
+
+      {cuentasDemo.length > 0 && (
+        <details className={s.demo}>
+          <summary>Entrar como <span>· modo demo</span></summary>
+          <p>Cuentas de demostración. En el modo demo sirve cualquier contraseña. «Mantener sesión» también aplica aquí.</p>
+          <ul>
+            {cuentasDemo.map((c) => (
+              <li key={c.id}>
+                <button type="button" onClick={() => comoDemo(c.id)} disabled={loading || !!demoId} aria-busy={demoId === c.id}>
+                  <b>{c.nombre}</b>
+                  <small>{c.detalle}</small>
+                  <code>{c.acceso}</code>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
     </div>
   );
 }

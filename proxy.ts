@@ -9,7 +9,9 @@ import { decode, SESSION_COOKIE } from "@/lib/server/session";
    las cuentas DMC; cada ruta hace además su propia autorización (sesión, o
    token en /api/salud).
    Mantenimiento (MAINTENANCE_DMC_USERS=true): una sesión del equipo DMC
-   (k = "panel") solo puede ver /mantenimiento; la API le responde 503. */
+   (k = "panel") solo puede ver /mantenimiento; la API le responde 503.
+   Vista cliente: una sesión del equipo con `vc` ve /portal (solo lectura,
+   lo hace cumplir el servidor en cada Server Action). */
 export function proxy(req: NextRequest) {
   const { pathname } = req.nextUrl;
   const ses = decode(req.cookies.get(SESSION_COOKIE)?.value);
@@ -38,9 +40,14 @@ export function proxy(req: NextRequest) {
 
   const surface = pathname.startsWith("/panel") ? "panel" : pathname.startsWith("/portal") ? "portal" : null;
   if (!surface) return NextResponse.next();
+  if (!ses) return irA("/login");
   if (dmcEnMantenimiento) return irA(RUTA_MANTENIMIENTO);
-  if (ses?.k === surface) return NextResponse.next();
-  return irA("/login");
+  // El admin en la vista cliente (vc) ve /portal en solo lectura; fuera de ella, su lugar es /panel.
+  const vista = ses.k === "panel" && Boolean(ses.vc);
+  if (surface === "portal" && (ses.k === "portal" || vista)) return NextResponse.next();
+  if (surface === "panel" && ses.k === "panel") return vista ? irA("/portal") : NextResponse.next();
+  // Sesión válida pero de la otra superficie: a su inicio.
+  return irA(ses.k === "panel" ? "/panel" : "/portal");
 }
 
 export const config = { matcher: ["/panel/:path*", "/portal/:path*", "/api/:path*", "/mantenimiento"] };

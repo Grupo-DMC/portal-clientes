@@ -44,9 +44,15 @@
     ".next-e2e/m2/types/**/*.ts",
     ".next-e2e/m2/dev/types/**/*.ts",
     ".next-verify/types/**/*.ts",
-    ".next-verify/dev/types/**/*.ts"
+    ".next-verify/dev/types/**/*.ts",
+    ".next-verif/types/**/*.ts",
+    ".next-verif/dev/types/**/*.ts"
   ],
   "exclude": [
-    "node_modules"
+    "node_modules",
+    "_ELIMINADOS",
+    ".next-e2e",
+    ".next-mant",
+    ".next-verif"
   ]
 }

@@ -2,14 +2,16 @@ import { describirDestinoSql, getSqlConfig } from "@/lib/db/config";
 import { getPool } from "@/lib/db/pool";
 import { enProduccion, env } from "@/lib/env";
 import { log } from "@/lib/log";
+import { fuenteDatos } from "@/lib/modo";
 
 // Validación al arrancar el servidor (la llama instrumentation.ts una vez por
 // instancia). Lo que falta en la configuración se ve aquí, con un mensaje
 // claro, y no como una pantalla vacía en la primera petición.
 //
 // - Una variable obligatoria ausente o inválida: el arranque FALLA.
-// - La base caída: solo se registra. La app arranca y /api/salud lo informa,
-//   para que un corte de la base no deje el sitio entero sin responder.
+// - DATA_SOURCE=demo sin DEMO_PERMITIDO=true: el arranque FALLA (lib/modo.ts).
+// - En demo no se exige ni se abre SQL Server.
+// - Con SQL, la base caída solo se registra: /api/salud lo informa.
 
 export async function validarArranque(): Promise<void> {
   if (enProduccion) {
@@ -19,11 +21,14 @@ export async function validarArranque(): Promise<void> {
     }
   }
 
-  // Todo sale de DMC_Core: sin credenciales completas no se arranca.
+  const fuente = fuenteDatos();
+  if (fuente === "demo") {
+    log.warn("arranque", { datos: "demo", aviso: "Modo demo: se entra con cualquier contraseña. No usar con datos reales." });
+    return;
+  }
+
   getSqlConfig();
   log.info("arranque", { destino: describirDestinoSql() });
-
-  // Prueba de conexión sin bloquear el arranque.
   getPool()
     .then(() => log.info("arranque", { bd: "conectada", destino: describirDestinoSql() }))
     .catch((err) => log.error("arranque: no se pudo conectar a SQL Server", { destino: describirDestinoSql(), err }));
