@@ -1,12 +1,9 @@
-import { getRepos, usandoDemo } from "@/lib/datos";
-import { fechaFirma, leerFirmaTienda, leerFotos } from "@/lib/datos/sql/archivos";
-import { fotoMuestra, firmaMuestra } from "@/lib/datos/demo/muestras";
-import { hhmm } from "@/lib/datos/reglas/fechas";
+import { getRepos } from "@/lib/datos";
 import { nombreLocal } from "@/lib/datos/reglas/texto";
-import { dispositionAdjunto, nombreArchivoActa } from "@/lib/acta/nombres";
+import { dispositionAdjunto } from "@/lib/acta/nombres";
 import { log } from "@/lib/log";
-import { generarPdfActa } from "@/lib/pdf/acta";
 import { contextoApiCliente, respuestaNoEncontrada } from "@/lib/server/apiCliente";
+import { pdfActaPortal } from "../../armarActa";
 
 // GET /api/portal/visitas/:folio/acta — «Acta en PDF» (prototipo: GET
 // /portal/visitas/{folio}/acta.pdf). Mismo generador que sys_tecnicos. Solo una
@@ -29,53 +26,14 @@ export async function GET(_req: Request, { params }: { params: Promise<{ folio: 
     if (v.estado !== "completada") return new Response("El acta todavía no está cerrada.", { status: 409, headers: { "Cache-Control": "no-store" } });
     const [s, cliente] = await Promise.all([repos.sucursales.detalleSucursal(ctx, v.sucursalId), repos.clientes.obtenerCliente(ctx)]);
     if (!s || !cliente) return respuestaNoEncontrada();
-    const local = nombreLocal(s.nombre, cliente.marcas);
-    const [y, m, d] = v.fecha.split("-");
-    // Demo: imágenes de muestra. Datos reales: los archivos de la visita, ya acotados a este cliente y su alcance.
-    const demo = usandoDemo();
-    const fotos = demo
-      ? await Promise.all(Array.from({ length: v.fotos }, async (_, i) => ({ bytes: await fotoMuestra(v.folio, i + 1, local), mime: "image/jpeg", etiqueta: `Foto ${i + 1}` })))
-      : (await leerFotos(ctx, v.folio)).map((f, i) => ({ bytes: new Uint8Array(f.bytes), mime: f.mime, etiqueta: f.etiqueta || `Foto ${i + 1}` }));
-    const firmaReal = !demo && v.firma ? await leerFirmaTienda(ctx, v.folio) : null;
-    const firma = v.firma
-      ? demo
-        ? { nombre: v.firma.nombre, rut: v.firma.rut, firmadoEn: `${d}-${m}-${y} ${hhmm(v.termino)}`, imagen: { bytes: await firmaMuestra(v.folio), mime: "image/png" } }
-        : {
-            nombre: v.firma.nombre,
-            rut: v.firma.rut,
-            firmadoEn: fechaFirma(firmaReal?.firmadoEn) ?? `${d}-${m}-${y} ${hhmm(v.termino)}`,
-            // Solo la imagen guardada en la base: sin ella, el acta lo dice.
-            imagen: firmaReal?.imagen ? { bytes: new Uint8Array(firmaReal.imagen.bytes), mime: firmaReal.imagen.mime } : null,
-          }
-      : null;
-
-    const pdf = await generarPdfActa({
-      folio: v.folio,
-      cliente: cliente.nombre,
-      marca: s.marca,
-      sucursal: { nombre: local, codigo: s.codigo || null, direccion: s.direccion, comuna: s.comuna, region: s.region },
-      mall: s.mall,
-      fechaISO: v.fecha,
-      horaInicio: hhmm(v.inicio),
-      horaTermino: hhmm(v.termino),
-      duracionMin: v.termino - v.inicio,
-      motivos: [v.motivo],
-      trabajos: v.trabajos.map((t) => ({ trabajo: t, subtrabajos: [], detalle: null })),
-      detalle: v.observaciones,
-      problemas: v.problemas.map((p) => ({ tipo: p.tipo, items: [], descripcion: null, solucion: p.estado })),
-      tecnico: v.tecnico.nombre,
-      tecnicoAyudante: v.ayudante?.nombre ?? null,
-      responsable: v.firma ? { nombre: v.firma.nombre, cargo: v.firma.cargo } : null,
-      firma,
-      fotos,
-    });
+    const { pdf, nombre } = await pdfActaPortal(ctx, v, s, cliente, nombreLocal(s.nombre, cliente.marcas));
     // «Mis cambios»: descargaste el acta (prototipo: ntMine). Si falla, la descarga sigue.
     await repos.notificaciones.registrarCambio(ctx, `descargaste el acta <b>${v.folio}</b>`, `/portal/visitas/${encodeURIComponent(v.folio)}`).catch(() => {});
     return new Response(new Uint8Array(pdf), {
       headers: {
         "Content-Type": "application/pdf",
         "Content-Length": String(pdf.length),
-        "Content-Disposition": dispositionAdjunto(nombreArchivoActa({ folio: v.folio, sucursal: local, cliente: cliente.razonSocial || cliente.nombre })),
+        "Content-Disposition": dispositionAdjunto(nombre),
         "Cache-Control": "private, no-store",
         "X-Content-Type-Options": "nosniff",
       },

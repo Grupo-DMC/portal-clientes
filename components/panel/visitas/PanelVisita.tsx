@@ -66,6 +66,7 @@ export function PanelVisita({ v, lista, onIr, onCerrar }: Props) {
     await bajarArchivo(url, nombre, toast);
     setBajando(false);
   };
+  const bajarTodo = () => bajar(`${base}/media?tipo=todo`, `Visita ${v.folio}.zip`, `Preparando ${hecha ? "el acta y " : ""}los archivos de ${v.folio} en un ZIP`);
   const bajarMedia = (tipo: "fotos" | "videos") => bajar(`${base}/media?tipo=${tipo}`, `${tipo} ${v.folio}.zip`, `Preparando ${tipo === "fotos" ? "las fotos" : "los videos"} en un ZIP`);
 
   // Al pasar a otra visita el cuerpo vuelve arriba.
@@ -128,6 +129,16 @@ export function PanelVisita({ v, lista, onIr, onCerrar }: Props) {
             }}
           >
             Ver sucursal
+          </button>
+          <button
+            type="button"
+            className="btn-out"
+            disabled={(!hecha && v.fotos + v.videos === 0) || bajando}
+            title={hecha ? "Acta en PDF, fotos y videos en un .zip" : "Fotos y videos en un .zip"}
+            onClick={bajarTodo}
+          >
+            <IcDescargar />
+            Descargar todo (.zip)
           </button>
           <button type="button" className="btn-pri" id="avPdf" disabled={!hecha || bajando} title={hecha ? undefined : "El acta existe cuando la visita está completada"} onClick={() => bajar(`${base}/acta`, `Acta ${v.folio}.pdf`, `Generando el acta ${v.folio}`)}>
             <IcDescargar />

@@ -87,6 +87,13 @@ export function DetalleVisita({ v, sucursal: s, local, cliente, todas, puedePdf 
     toast(`Preparando ${tipo === "fotos" ? "las fotos" : "los videos"} en un ZIP`);
     descargar(`${base}/media?tipo=${tipo}`);
   };
+  // «Todo en un ZIP»: el acta (si la cuenta puede bajarla y la visita está cerrada), las fotos y los videos.
+  const conActa = puedePdf && v.estado === "completada";
+  const bajarTodo = () => {
+    menu.setAbierto(false);
+    toast(`Preparando ${conActa ? "el acta y " : ""}los archivos de ${v.folio} en un ZIP`);
+    descargar(`${base}/media?tipo=todo`);
+  };
   const mallDistinto = s.mall && normalizar(s.mall) !== normalizar(local);
 
   return (
@@ -120,6 +127,9 @@ export function DetalleVisita({ v, sucursal: s, local, cliente, todas, puedePdf 
               <IcAbajo />
             </button>
             <div className={"pc-menu" + (menu.abierto ? " open" : "")} role="menu">
+              <button type="button" role="menuitem" disabled={!conActa && !fotos.length && !videos.length} onClick={bajarTodo}>
+                Todo en un ZIP{conActa ? " (acta, fotos y videos)" : " (fotos y videos)"}
+              </button>
               {puedePdf && (
                 <button type="button" role="menuitem" onClick={bajarActa}>
                   Acta en PDF
