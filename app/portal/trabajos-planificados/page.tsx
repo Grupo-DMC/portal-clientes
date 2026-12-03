@@ -16,7 +16,7 @@ export const metadata = { title: "Trabajos planificados" };
 export default async function Pagina({ searchParams }: { searchParams: Promise<{ id?: string; mock?: string }> }) {
   const ctx = await contextoPortal("/portal/trabajos-planificados");
   const sp = await searchParams;
-  const d = await cargarTrabajos(ctx, "cliente", modoPrueba(sp.mock));
+  const d = await cargarTrabajos(ctx, modoPrueba(sp.mock));
   if (!d.ok) return <ErrorCarga titulo="Trabajos planificados" />;
   const id = typeof sp.id === "string" ? sp.id : null;
   return (

@@ -12,9 +12,10 @@
 //
 // Los métodos llevan el nombre de su Server Action o lectura de §6 del plan.
 // Los que todavía no tienen su fase responden PendienteDeFase (ver errores.ts).
-import type { Contexto, Fecha, FechaHora, Pagina, RangoFechas, Resultado } from "./contratos/comun";
+import type { Contexto, Fecha, FechaHora, Pagina, PersonaDmc, RangoFechas, Resultado } from "./contratos/comun";
 import type {
   CambioPropio,
+  CatalogoComercial,
   ClienteAdm,
   CuentaDemo,
   CuentaPortal,
@@ -27,7 +28,9 @@ import type {
   EstadoProblema,
   Evidencia,
   EventoAuditoria,
+  FranjaDespacho,
   Garantia,
+  OrigenTrabajo,
   MallAdm,
   BandejaNotif,
   PreferenciasNotif,
@@ -43,6 +46,8 @@ import type {
   SucursalAdm,
   Ticket,
   Trabajo,
+  TransporteDespacho,
+  ViaAprobacion,
   Visita,
   VisitaDetalle,
 } from "./contratos/modulos";
@@ -100,26 +105,56 @@ export interface VisitasRepo {
   listarEvidencia(ctx: Contexto, folio: string): Promise<Evidencia[]>;
 }
 
+/** Visitas de la administración (todos los clientes). Solo admin, fuera de la vista cliente. */
+export interface VisitasAdmRepo {
+  // API: GET /admin/visitas  (todas, con problemas y sus notas; RUT enmascarado, credenciales ocultas)
+  listarVisitasAdm(ctx: Contexto, filtros?: FiltrosVisitas): Promise<Visita[]>;
+  // API: GET /admin/visitas/{folio}  (null si no existe)
+  detalleVisitaAdm(ctx: Contexto, folio: string): Promise<VisitaDetalle | null>;
+  // API: POST /admin/visitas/{folio}/firma/rut  («Mostrar RUT completo»: queda en la auditoría)
+  rutFirmaCompleto(ctx: Contexto, folio: string): Promise<Resultado<{ rut: string }>>;
+}
+
+/** Solo admin. */
 export interface ProblemasRepo {
+  // API: GET /admin/problemas  (todos, abiertos y resueltos)
   listarProblemas(ctx: Contexto): Promise<Problema[]>;
-  actualizarProblema(ctx: Contexto, id: string, cambios: { estado?: EstadoProblema; tipo?: string }): Promise<Resultado>;
-  agendarVisitaProblema(ctx: Contexto, id: string): Promise<Resultado>;
+  // API: GET /admin/catalogos/problemas  (nombres de tipo, para el filtro y el editor)
+  listarTiposProblema(ctx: Contexto): Promise<string[]>;
+  // API: PATCH /admin/problemas/{id} {estado, tipo}  (deja la línea en la bitácora; `cambios: false` = «Sin cambios»)
+  actualizarProblema(ctx: Contexto, id: string, cambios: { estado?: EstadoProblema; tipo?: string }): Promise<Resultado<{ cambios: boolean }>>;
+  // API: POST /admin/problemas/{id}/agendar  (visita programada a 2 días con el técnico que lo registró)
+  agendarVisitaProblema(ctx: Contexto, id: string): Promise<Resultado<{ folio: string; fecha: Fecha }>>;
 }
 
 export interface TicketsRepo {
+  // API: GET /portal/tickets | GET /admin/tickets  (el admin fuera de la vista cliente recibe los de todos)
   listarTickets(ctx: Contexto): Promise<Ticket[]>;
-  /** Contacto sugerido por tienda (su jefe de tienda activo), para el reporte rápido. */
-  contactosSugeridos(ctx: Contexto): Promise<Record<string, { nombre: string; telefono: string }>>;
+  // API: GET /portal/contactos | GET /admin/clientes/{id}/contactos
+  /** Contacto sugerido por tienda (su jefe de tienda activo). `clienteId` solo lo manda el admin; el cliente usa el de su sesión. */
+  contactosSugeridos(ctx: Contexto, clienteId?: string): Promise<Record<string, { nombre: string; telefono: string }>>;
+  // API: POST /portal/tickets
   crearTicket(ctx: Contexto, datos: DatosTicket): Promise<Resultado<{ id: string }>>;
+  // API: POST /portal/tickets/{id}/confirmar
   confirmarSolucion(ctx: Contexto, id: string): Promise<Resultado>;
+  // API: POST /portal/tickets/{id}/sigue-fallando {detalle}
   sigueFallando(ctx: Contexto, id: string, detalle: string): Promise<Resultado>;
-  crearTicketParaCliente(ctx: Contexto, datos: Record<string, unknown>): Promise<Resultado<{ id: string }>>;
-  cambiarPrioridad(ctx: Contexto, id: string, prioridad: string): Promise<Resultado>;
+  // ── Solo admin ──
+  // API: POST /admin/tickets  (con `tecnico` nace asignado; si no, ingresado)
+  crearTicketParaCliente(ctx: Contexto, datos: DatosTicketAdm): Promise<Resultado<{ id: string }>>;
+  // API: PATCH /admin/tickets/{id} {prioridad}
+  cambiarPrioridad(ctx: Contexto, id: string, prioridad: PrioridadTicket): Promise<Resultado>;
+  // API: POST /admin/tickets/{id}/asignar {tecnico}  (asigna o reasigna)
   asignarTecnico(ctx: Contexto, id: string, tecnicoId: string): Promise<Resultado>;
+  // API: POST /admin/tickets/{id}/en-tienda
   marcarEnTienda(ctx: Contexto, id: string): Promise<Resultado>;
+  // API: POST /admin/tickets/{id}/resolver {solucion}  (mínimo 10 caracteres)
   resolverTicket(ctx: Contexto, id: string, solucion: string): Promise<Resultado>;
+  // API: POST /admin/tickets/{id}/cerrar
   cerrarTicket(ctx: Contexto, id: string): Promise<Resultado>;
+  // API: POST /admin/tickets/{id}/reabrir  (vuelve a «en visita», o «ingresado» si no tiene técnico)
   reabrirTicket(ctx: Contexto, id: string): Promise<Resultado>;
+  // API: POST /admin/tickets/{id}/mensajes {texto}
   enviarMensajeTicket(ctx: Contexto, id: string, texto: string): Promise<Resultado>;
 }
 
@@ -132,6 +167,13 @@ export interface DatosTicket {
   /** 9 dígitos, sin +56. */
   telefono: string;
   adjuntos: number;
+}
+
+/** «+ Nuevo ticket» del admin. */
+export interface DatosTicketAdm extends DatosTicket {
+  clienteId: string;
+  /** «Asignar ahora a»: id de técnico; null o ausente = queda ingresado. */
+  tecnico?: string | null;
 }
 
 /** Cuenta nueva desde Credenciales de locales. */
@@ -153,38 +195,123 @@ export type CambiosCuenta =
   | { alcance: { t: "todo" | "regiones" | "sucursales"; v: string[] } }
   | { datos: { nombre?: string; usuario?: string; correo: string; telefono: string } };
 
+/** «+ Agendar trabajo» del admin. */
+export interface DatosTrabajoAdm {
+  clienteId: string;
+  sucursalId: string;
+  origen: OrigenTrabajo;
+  /** Origen «cot»: folio COT-AAAA-NNNN. */
+  folio?: string;
+  /** Origen «tk»: ticket vigente de la tienda. */
+  ticketId?: string;
+  titulo: string;
+  tareas: string[];
+  inicio: FechaHora;
+  /** Minutos (30 a 480). */
+  duracion: number;
+  tecnico: string;
+  apoyo: string | null;
+  /** «conf» = ya está coordinado con el cliente. */
+  estado: "prop" | "conf";
+}
+
+/** «Guardar» / «Proponer fecha» del panel de un trabajo. */
+export interface CambiosTrabajo {
+  fecha: Fecha;
+  /** «HH:MM» (07:00 a 19:00, cada 30 minutos). */
+  hora: string;
+  /** Minutos (30 a 480). */
+  duracion: number;
+  tecnico: string;
+  apoyo: string | null;
+  /** «Ya lo coordiné con el cliente»: si cambia la fecha queda confirmada en vez de propuesta. */
+  coordinado: boolean;
+}
+
 export interface TrabajosRepo {
+  // API: GET /portal/trabajos | GET /admin/trabajos
   listarTrabajos(ctx: Contexto, rango?: RangoFechas): Promise<Trabajo[]>;
+  // API: POST /portal/trabajos/{id}/confirmar
   confirmarTrabajo(ctx: Contexto, id: string): Promise<Resultado>;
+  // API: POST /portal/trabajos/{id}/otra-fecha {fecha, motivo}
   pedirOtraFecha(ctx: Contexto, id: string, pedido: { fecha: Fecha; motivo: string }): Promise<Resultado>;
-  agendarTrabajo(ctx: Contexto, datos: Record<string, unknown>): Promise<Resultado<{ id: string }>>;
+  // ── Solo admin ──
+  // API: POST /admin/trabajos
+  agendarTrabajo(ctx: Contexto, datos: DatosTrabajoAdm): Promise<Resultado<{ id: string }>>;
+  // API: POST /admin/trabajos/{id}/confirmado  (el cliente confirmó por otra vía)
   marcarConfirmado(ctx: Contexto, id: string): Promise<Resultado>;
-  reprogramarTrabajo(ctx: Contexto, id: string, cambios: { inicio?: FechaHora; duracion?: number; tecnico?: string; apoyo?: string | null; estado?: string }): Promise<Resultado>;
+  // API: PATCH /admin/trabajos/{id}  (`aviso`: texto para la persona, p. ej. «Sin cambios»)
+  reprogramarTrabajo(ctx: Contexto, id: string, cambios: CambiosTrabajo): Promise<Resultado<{ aviso: string }>>;
+  // API: DELETE /admin/trabajos/{id}  (baja lógica)
   cancelarTrabajo(ctx: Contexto, id: string): Promise<Resultado>;
 }
 
+/** «Nueva cotización» / «Cotizar solicitud» del admin. Descripción y precio salen del catálogo en el servidor. */
+export interface DatosCotizacionAdm {
+  clienteId: string;
+  sucursalId: string;
+  /** Folio de la solicitud que responde: se cierra al emitir. */
+  solicitudId?: string;
+  titulo: string;
+  /** Correo del ejecutivo (catalogoComercial). */
+  ejecutivo: string;
+  /** `descuento` en % (0 a 50). */
+  items: { codigo: string; cantidad: number; descuento: number }[];
+  validezDias: 15 | 30;
+  observaciones: string;
+}
+
+export interface DatosAgendaDespacho {
+  fecha: Fecha;
+  franja: FranjaDespacho;
+  transporte: TransporteDespacho;
+  /** N° de seguimiento (obligatorio con Starken: 6 a 20 dígitos); "" si no aplica. */
+  seguimiento: string;
+}
+
 export interface CotizacionesRepo {
+  // API: GET /portal/cotizaciones | GET /admin/cotizaciones  (incluye las solicitudes, estado «sol»)
   listarCotizaciones(ctx: Contexto): Promise<Cotizacion[]>;
+  // API: POST /portal/cotizaciones/solicitudes
   pedirCotizacion(ctx: Contexto, datos: { sucursal: string; que: string[]; detalle: string; cuando: string }): Promise<Resultado<{ id: string }>>;
+  // API: POST /portal/cotizaciones/{folio}/aprobar
   aprobarCotizacion(ctx: Contexto, folio: string, datos: { oc: string; horario: string }): Promise<Resultado>;
+  // API: POST /portal/cotizaciones/{folio}/rechazar
   rechazarCotizacion(ctx: Contexto, folio: string, datos: { motivo: string; comentario: string }): Promise<Resultado>;
+  // API: POST /portal/cotizaciones/{folio}/preguntas
   preguntarCotizacion(ctx: Contexto, folio: string, texto: string): Promise<Resultado>;
-  crearCotizacion(ctx: Contexto, datos: Record<string, unknown>): Promise<Resultado<{ folio: string }>>;
-  descartarSolicitud(ctx: Contexto, id: string): Promise<Resultado>;
+  // ── Solo admin ──
+  // API: POST /admin/cotizaciones {cliente, sucursal, titulo, ejecutivo, items, validez, observaciones, solicitud}
+  crearCotizacion(ctx: Contexto, datos: DatosCotizacionAdm): Promise<Resultado<{ folio: string }>>;
+  // API: DELETE /admin/cotizaciones/solicitudes/{folio}
+  descartarSolicitud(ctx: Contexto, folio: string): Promise<Resultado>;
+  // API: POST /admin/cotizaciones/{folio}/recordar
   recordarCotizacion(ctx: Contexto, folio: string): Promise<Resultado>;
-  extenderValidez(ctx: Contexto, folio: string, vence: Fecha): Promise<Resultado>;
-  reactivarCotizacion(ctx: Contexto, folio: string): Promise<Resultado>;
+  // API: POST /admin/cotizaciones/{folio}/extender  (+15 días desde el mayor entre vencimiento y hoy; lo calcula el servidor)
+  extenderValidez(ctx: Contexto, folio: string): Promise<Resultado<{ vence: Fecha }>>;
+  // API: POST /admin/cotizaciones/{folio}/reactivar  (vencida: pendiente por 15 días)
+  reactivarCotizacion(ctx: Contexto, folio: string): Promise<Resultado<{ vence: Fecha }>>;
+  // API: POST /admin/cotizaciones/{folio}/anular
   anularCotizacion(ctx: Contexto, folio: string): Promise<Resultado>;
-  registrarAprobacion(ctx: Contexto, folio: string, datos: { via: string; oc: string }): Promise<Resultado>;
+  // API: POST /admin/cotizaciones/{folio}/aprobar {via, oc}  (`despacho`: guía creada si hay productos)
+  registrarAprobacion(ctx: Contexto, folio: string, datos: { via: ViaAprobacion; oc: string }): Promise<Resultado<{ despacho: string | null }>>;
 }
 
 export interface DespachosRepo {
+  // API: GET /portal/despachos | GET /admin/despachos
   listarDespachos(ctx: Contexto): Promise<Despacho[]>;
+  // API: POST /portal/despachos/{guia}/conforme
   confirmarRecepcion(ctx: Contexto, guia: string): Promise<Resultado>;
+  // API: POST /portal/despachos/{guia}/problema
   reportarProblemaDespacho(ctx: Contexto, guia: string, datos: { tipo: string; detalle: string }): Promise<Resultado>;
-  agendarDespacho(ctx: Contexto, guia: string, datos: { fecha: FechaHora; franja: string; transporte: string; seguimiento: string }): Promise<Resultado>;
+  // ── Solo admin ──
+  // API: PATCH /admin/despachos/{guia} {fecha, franja, transporte, seguimiento}  (agendar o reagendar)
+  agendarDespacho(ctx: Contexto, guia: string, datos: DatosAgendaDespacho): Promise<Resultado<{ reagendado: boolean }>>;
+  // API: POST /admin/despachos/{guia}/en-ruta
   marcarEnRuta(ctx: Contexto, guia: string): Promise<Resultado>;
+  // API: POST /admin/despachos/{guia}/entregado {nombre, rut}  (se guarda el RUT y se devuelve solo enmascarado)
   registrarEntrega(ctx: Contexto, guia: string, datos: { nombre: string; rut: string }): Promise<Resultado>;
+  // API: POST /admin/despachos/{guia}/resolver {nota}
   resolverProblemaDespacho(ctx: Contexto, guia: string, nota: string): Promise<Resultado>;
 }
 
@@ -339,6 +466,19 @@ export interface PanelRepo {
   registrarCambio(ctx: Contexto, html: string, enlace: string | null): Promise<void>;
 }
 
+/**
+ * Lecturas de la administración que usan las pantallas de operación. Van en una
+ * interfaz aparte (se suman en ReposApp) y las implementa cada módulo.
+ */
+export interface PanelOperacionRepo {
+  // API: GET /admin/catalogos/tecnicos  (activos, por nombre)
+  tecnicos(ctx: Contexto): Promise<PersonaDmc[]>;
+  // API: GET /admin/catalogos/comercial  (productos con precio neto y ejecutivos)
+  catalogoComercial(ctx: Contexto): Promise<CatalogoComercial>;
+  // API: GET /admin/clientes/{id}/cuentas
+  listarCuentasCliente(ctx: Contexto, clienteId: string): Promise<CuentaPortal[]>;
+}
+
 /** Contadores de la barra lateral (los arma la implementación con sus propios datos). */
 export interface NavegacionRepo {
   contadoresCliente(ctx: Contexto): Promise<ContadoresCliente>;
@@ -369,4 +509,16 @@ export interface Repos {
   panel: PanelRepo;
   /** null fuera del modo demo. */
   demo: DemoRepo | null;
+}
+
+// Partes de administración de los repos que comparten interfaz con el portal.
+export type TicketsAdmRepo = Pick<TicketsRepo, "crearTicketParaCliente" | "cambiarPrioridad" | "asignarTecnico" | "marcarEnTienda" | "resolverTicket" | "cerrarTicket" | "reabrirTicket" | "enviarMensajeTicket">;
+export type TrabajosAdmRepo = Pick<TrabajosRepo, "agendarTrabajo" | "marcarConfirmado" | "reprogramarTrabajo" | "cancelarTrabajo">;
+export type CotizacionesAdmRepo = Pick<CotizacionesRepo, "crearCotizacion" | "descartarSolicitud" | "recordarCotizacion" | "extenderValidez" | "reactivarCotizacion" | "anularCotizacion" | "registrarAprobacion">;
+export type DespachosAdmRepo = Pick<DespachosRepo, "agendarDespacho" | "marcarEnRuta" | "registrarEntrega" | "resolverProblemaDespacho">;
+
+/** Lo que entrega getRepos(): la base más lo propio de la administración. */
+export interface ReposApp extends Repos {
+  visitas: VisitasRepo & VisitasAdmRepo;
+  panel: PanelRepo & PanelOperacionRepo;
 }

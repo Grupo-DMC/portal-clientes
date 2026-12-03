@@ -357,6 +357,7 @@ async function insertarCuenta(ctx: Contexto, cli: number, x: CuentaNueva): Promi
   const clave = claveTemporal();
   const hash = await bcrypt.hash(clave, BCRYPT_COSTO);
   const { rol, loc, usuario, nombre, correo, tel, alcance } = x;
+  await exigirCuentaLibre({ correo, nombre, usuario: loc ? usuario : null });
   const id = await enTransaccion(ambitoCliente(cli), async (tx) => {
     // La tienda ya tiene una cuenta de ese tipo (una por tienda para local y jefe de tienda).
     if (alcance.t === "sucursales" && (rol === "r-local" || rol === "r-tienda")) {
@@ -367,15 +368,6 @@ async function insertarCuenta(ctx: Contexto, cli: number, x: CuentaNueva): Promi
         [["cliente", sql.BigInt, cli], ["s", sql.BigInt, Number(alcance.v[0])], ["rol", sql.VarChar(30), rol]]
       );
       if (num(ocupada[0]?.n) > 0) throw new ErrorCampo({ tienda: `Esa tienda ya tiene ${loc ? "cuenta de local" : "jefe de tienda"}.` });
-    }
-    const dupCorreo = await tx.consultar<{ n: number }>(
-      `SELECT (SELECT COUNT(*) FROM seguridad.usuario_cliente WHERE email = @email) + (SELECT COUNT(*) FROM seguridad.usuario WHERE email = @email) AS n`,
-      [["email", sql.NVarChar(254), correo]]
-    );
-    if (num(dupCorreo[0]?.n) > 0) throw new ErrorCampo({ correo: "Ese correo ya tiene una cuenta en el portal." });
-    if (loc) {
-      const dupUsuario = await tx.consultar<{ n: number }>(`SELECT COUNT(*) AS n FROM portal.cuenta WHERE usuario = @u`, [["u", sql.NVarChar(40), usuario]]);
-      if (num(dupUsuario[0]?.n) > 0) throw new ErrorCampo({ usuario: "Ese usuario ya existe." });
     }
     const nuevo = await tx.consultar<{ id: string }>(
       `INSERT INTO seguridad.usuario_cliente (cliente_id, email, nombre, password_hash, activo, debe_cambiar_password)
@@ -407,6 +399,25 @@ class ErrorCampo extends Error {
   constructor(public campos: Record<string, string>) {
     super("campos");
   }
+}
+
+/**
+ * Correo y usuario son únicos en TODO el portal, y en ámbito de cliente el Row-Level Security
+ * oculta las cuentas de los demás: se cuentan en ámbito de login (solo abre las tablas de
+ * cuentas). `cuenta` es la que se está editando. Lanza ErrorCampo (también si no caben en
+ * seguridad.usuario_cliente). Si dos altas se cruzan, el índice único igual lo impide.
+ */
+async function exigirCuentaLibre(x: { correo: string; nombre: string; usuario?: string | null; cuenta?: number }): Promise<void> {
+  if (x.correo.length > 160) throw new ErrorCampo({ correo: "El correo es demasiado largo (máximo 160 caracteres)." });
+  if (x.nombre.length > 120) throw new ErrorCampo({ nombre: "El nombre es demasiado largo (máximo 120 caracteres)." });
+  const [f] = await consultar<{ correo: number; usuario: number }>(
+    AMBITO_LOGIN,
+    `SELECT (SELECT COUNT(*) FROM seguridad.usuario_cliente WHERE email = @email AND id <> @c) + (SELECT COUNT(*) FROM seguridad.usuario WHERE email = @email) AS correo,
+            (SELECT COUNT(*) FROM portal.cuenta WHERE usuario = @u AND cuenta_id <> @c) AS usuario`,
+    [["email", sql.NVarChar(160), x.correo], ["u", sql.NVarChar(40), x.usuario ?? null], ["c", sql.BigInt, x.cuenta ?? 0]]
+  );
+  if (num(f?.correo) > 0) throw new ErrorCampo({ correo: "Ese correo ya tiene una cuenta en el portal." });
+  if (num(f?.usuario) > 0) throw new ErrorCampo({ usuario: "Ese usuario ya existe." });
 }
 
 /** Mismos elementos, sin importar el orden. */
@@ -465,12 +476,8 @@ async function actualizarCuenta(ctx: Contexto, id: string, cambios: CambiosCuent
     const nombreNuevo = d.nombre?.trim().replace(/\s+/g, " ") || fila.nombre;
     const usuarioNuevo = d.usuario?.trim().toLowerCase() || fila.usuario || "";
     if (nombreNuevo === fila.nombre && correo === fila.correo && (tel ? telFormato(tel) : "") === fila.telefono && usuarioNuevo === (fila.usuario ?? "")) return bien({});
+    await exigirCuentaLibre({ correo, nombre: nombreNuevo, usuario: d.usuario?.trim().toLowerCase() || null, cuenta: n });
     await enTransaccion(ambitoCliente(cli), async (tx) => {
-      const dup = await tx.consultar<{ n: number }>(
-        `SELECT (SELECT COUNT(*) FROM seguridad.usuario_cliente WHERE email = @email AND id <> @c) + (SELECT COUNT(*) FROM seguridad.usuario WHERE email = @email) AS n`,
-        [["email", sql.NVarChar(254), correo], ["c", sql.BigInt, n]]
-      );
-      if (num(dup[0]?.n) > 0) throw new ErrorCampo({ correo: "Ese correo ya tiene una cuenta en el portal." });
       await tx.ejecutar(`UPDATE seguridad.usuario_cliente SET email = @email, nombre = COALESCE(@nombre, nombre) WHERE id = @c AND cliente_id = @cliente`, [
         ["email", sql.NVarChar(254), correo], ["nombre", sql.NVarChar(120), d.nombre?.trim() || null], ["c", sql.BigInt, n], ["cliente", sql.BigInt, cli],
       ]);
@@ -733,12 +740,8 @@ export function reposCuentasSql(): Pick<Repos, "cuentas" | "perfil" | "sesiones"
         if (tel && tel.length !== 9) campos.telefono = "Debe tener 9 dígitos, por ejemplo 9 1234 5678 o 2 2345 6789.";
         if (Object.keys(campos).length) return fallo("Revisa los datos marcados.", campos);
         try {
+          await exigirCuentaLibre({ correo, nombre, cuenta: n });
           await enTransaccion(ambitoCliente(cli), async (tx) => {
-            const dup = await tx.consultar<{ n: number }>(
-              `SELECT (SELECT COUNT(*) FROM seguridad.usuario_cliente WHERE email = @email AND id <> @c) + (SELECT COUNT(*) FROM seguridad.usuario WHERE email = @email) AS n`,
-              [["email", sql.NVarChar(254), correo], ["c", sql.BigInt, n]]
-            );
-            if (num(dup[0]?.n) > 0) throw new ErrorCampo({ correo: "Ese correo ya tiene una cuenta en el portal." });
             await tx.ejecutar(`UPDATE seguridad.usuario_cliente SET nombre = @nombre, email = @email WHERE id = @c AND cliente_id = @cliente`, [["nombre", sql.NVarChar(120), nombre], ["email", sql.NVarChar(254), correo], ["c", sql.BigInt, n], ["cliente", sql.BigInt, cli]]);
             await tx.ejecutar(`UPDATE portal.cuenta SET telefono = @tel, cargo = COALESCE(@cargo, cargo) WHERE cuenta_id = @c AND cliente_id = @cliente`, [["tel", sql.VarChar(12), tel.length === 9 ? `+56${tel}` : null], ["cargo", sql.NVarChar(80), x.cargo?.trim() || null], ["c", sql.BigInt, n], ["cliente", sql.BigInt, cli]]);
           });

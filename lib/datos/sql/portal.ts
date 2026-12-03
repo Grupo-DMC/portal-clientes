@@ -4,12 +4,13 @@ import { ambitoCliente, consultar, enTransaccion } from "@/lib/data/contexto";
 import { logoDe } from "@/lib/server/logoCliente";
 import type { Parametro } from "@/lib/data/sql";
 import type { Contexto } from "../contratos/comun";
-import type { Cliente, EstadoProblema, EstadoSucursal, EstadoTrabajo, EstadoVisita, Evidencia, Garantia, Sucursal, Trabajo, Visita, VisitaDetalle } from "../contratos/modulos";
+import type { Cliente, EstadoProblema, EstadoSucursal, EstadoVisita, Evidencia, Garantia, Sucursal, Trabajo, Visita, VisitaDetalle } from "../contratos/modulos";
 import type { FiltrosVisitas, Repos } from "../repos";
 import { rutEnmascarado, rutNormalizado, rutParaMostrar } from "../reglas/rut";
 import { claveMall, credencialesOcultas, normalizar } from "../reglas/texto";
 import { bien, F, fallo, filtroAlcance, idNum, MIN, num, sid } from "./comun";
 import { hoyChile } from "./tiempo";
+import { leerAgenda } from "./trabajosAdm";
 
 // Clientes, sucursales, visitas y trabajos planificados del portal, desde DMC_Core.
 //
@@ -338,12 +339,6 @@ async function leerEvidencia(ctx: Contexto, visitaId: string): Promise<Evidencia
 }
 
 // ── Trabajos planificados ───────────────────────────────────────────────────
-interface FilaTrabajo {
-  id: string; folio: string; sucursal_id: string; cliente_id: string; fecha: string; hora: string | null;
-  motivo: string; tec_id: string; tec: string; ay_id: string | null; ay: string | null;
-  estado: string | null; duracion_min: number | null; pedido_fecha: string | null; pedido_motivo: string | null;
-}
-
 async function leerTrabajos(ctx: Contexto, rango?: { desde?: string; hasta?: string }, soloId?: number): Promise<Trabajo[]> {
   const cli = clienteDe(ctx);
   if (!cli) return [];
@@ -363,39 +358,8 @@ async function leerTrabajos(ctx: Contexto, rango?: { desde?: string; hasta?: str
     params.push(["hasta", sql.Date, rango.hasta]);
   }
   donde += filtroAlcance(ctx, "v.sucursal_id", params);
-
-  const filas = await consultar<FilaTrabajo>(
-    ambitoCliente(cli),
-    `SELECT v.id, v.folio, v.sucursal_id, v.cliente_id, ${F("v.fecha_programada")} AS fecha, CONVERT(varchar(8), v.hora_programada, 108) AS hora,
-            cm.nombre AS motivo, t.id AS tec_id, t.nombre_completo AS tec, ta.id AS ay_id, ta.nombre_completo AS ay,
-            tr.estado, tr.duracion_min, ${F("tr.pedido_fecha")} AS pedido_fecha, tr.pedido_motivo
-       FROM tecnico.visita v
-       JOIN tecnico.tecnico t ON t.id = v.tecnico_id
-       LEFT JOIN tecnico.tecnico ta ON ta.id = v.tecnico_ayudante_id
-       JOIN tecnico.catalogo_motivo cm ON cm.codigo = v.motivo_codigo
-       LEFT JOIN portal.trabajo tr ON tr.visita_id = v.id
-      ${donde}
-      ORDER BY v.fecha_programada, v.hora_programada, v.id`,
-    params
-  );
-  const { trabajos } = await hijasDeVisitas(cli, filas.map((x) => sid(x.id)));
-  return filas.map((f) => ({
-    id: sid(f.id),
-    clienteId: sid(f.cliente_id),
-    sucursalId: sid(f.sucursal_id),
-    origen: "plan" as const,
-    referencia: f.folio,
-    titulo: f.motivo,
-    tareas: trabajos.get(sid(f.id)) ?? [],
-    // Sin hora programada la visita es de «todo el día»: se entrega a las 00:00.
-    inicio: `${f.fecha}T${f.hora ?? "00:00:00"}`,
-    duracion: f.duracion_min == null ? 60 : num(f.duracion_min),
-    tecnico: { id: sid(f.tec_id), nombre: f.tec },
-    apoyo: f.ay_id ? { id: sid(f.ay_id), nombre: f.ay ?? "" } : null,
-    estado: (f.estado ?? "prop") as EstadoTrabajo,
-    pedido: f.pedido_fecha && f.pedido_motivo ? { fecha: f.pedido_fecha, motivo: f.pedido_motivo } : null,
-    ticketId: null,
-  }));
+  // La consulta (con lo que agrega portal.trabajo) es la misma del panel: trabajosAdm.ts.
+  return leerAgenda(ambitoCliente(cli), donde, params);
 }
 
 /** Id numérico de la cuenta de la sesión («c123»). */
@@ -409,6 +373,8 @@ async function accionTrabajo(ctx: Contexto, id: string, cambio: "conf" | "repr",
   const [t] = await leerTrabajos(ctx, undefined, visita);
   // Una visita de otro cliente o fuera del alcance de la cuenta no aparece: responde como si no existiera.
   if (!t || !enAlcance(ctx, t.sucursalId)) return fallo("No encontramos ese trabajo.");
+  if (cambio === "conf" && t.estado !== "prop") return fallo("Este trabajo ya no espera tu confirmación.");
+  if (t.inicio.slice(0, 10) < hoyChile()) return fallo("Ese trabajo ya pasó.");
   if (cambio === "repr" && (!pedido?.fecha || pedido.fecha < hoyChile())) return fallo("Elige una fecha desde hoy.", { fecha: "Elige una fecha desde hoy." });
 
   await enTransaccion(ambitoCliente(cli), async (tx) => {
@@ -448,10 +414,10 @@ async function accionTrabajo(ctx: Contexto, id: string, cambio: "conf" | "repr",
       // Aviso para el equipo DMC (evento «repr» de la campana del admin).
       await tx.ejecutar(
         `INSERT INTO portal.notificacion (cliente_id, destino, evento, actor_nombre, html, sub, enlace)
-         VALUES (@cliente, 'ADMIN', 'repr', @actor, @html, @sub, '/panel/trabajos-planificados')`,
+         VALUES (@cliente, 'ADMIN', 'repr', @actor, @html, @sub, CONCAT('/panel/trabajos-planificados?id=', @visita))`,
         [
-          ["cliente", sql.BigInt, cli], ["actor", sql.NVarChar(120), ctx.nombre],
-          ["html", sql.NVarChar(1000), `<b>${t.referencia}</b>: un cliente pide otra fecha`],
+          ["cliente", sql.BigInt, cli], ["visita", sql.BigInt, visita], ["actor", sql.NVarChar(120), ctx.nombre],
+          ["html", sql.NVarChar(1000), `<b>${t.referencia.replace(/[<>&]/g, "")}</b>: un cliente pide otra fecha`],
           ["sub", sql.NVarChar(300), (pedido?.motivo ?? "").slice(0, 300)],
         ]
       );

@@ -247,7 +247,7 @@ export function ProveedorAdmin({ datos, children, sucursalInicial, cuentas }: { 
       const c = mapas.cli.get(conf.id);
       if (!c) return null;
       const act = datos.sucursales.filter((s) => s.clienteId === c.id && s.estado !== "inactiva").length;
-      const ctas = cuentas ? cuentas.filter((u) => u.clienteId === c.id && u.estado !== "suspendida").length : c.cuentas;
+      const ctas = cuentas ? cuentas.filter((u) => u.clienteId === c.id && u.estado !== "suspendida").length : (c.cuentasActivas ?? c.cuentas);
       return {
         titulo: `¿Desactivar ${c.nombre}?`,
         ok: "Desactivar cliente",
@@ -420,7 +420,7 @@ function PanelSucursal({ s, lista, onMover, onCerrar }: { s: SucursalAdm; lista:
       accionesCabecera={<MenuSucursal s={s} enPanel clase="pc-ib ed-shkb" />}
       pie={
         <>
-          <button type="button" className="btn-out" onClick={() => ir(`/panel/visitas?sucursal=${s.id}`)}>
+          <button type="button" className="btn-out" onClick={() => { onCerrar(); ir(`/panel/visitas?sucursal=${s.id}`); }}>
             Ver visitas
           </button>
           {!enSuFicha && (

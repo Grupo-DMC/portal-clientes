@@ -3,7 +3,7 @@ import { randomInt } from "node:crypto";
 import type { Contexto, Permiso } from "../contratos/comun";
 import type { Cotizacion, CuentaPortal, Despacho, ItemCotizacion, Perfil, RolPortal, SesionAbierta, Ticket, Trabajo } from "../contratos/modulos";
 import { SinPermiso } from "../errores";
-import type { CambiosCuenta, DatosCuenta, DatosTicket, Repos } from "../repos";
+import type { CambiosCuenta, CotizacionesAdmRepo, DatosCuenta, DatosTicket, DespachosAdmRepo, Repos, TicketsAdmRepo, TrabajosAdmRepo } from "../repos";
 import { aFecha, aFechaHora, DIA_MS } from "../reglas/fechas";
 import { correoValido, credencialesOcultas, evaluarClave, telDigitos, telFormato } from "../reglas/texto";
 import { almacen, type Crudo } from "./almacen";
@@ -14,23 +14,26 @@ import { almacen, type Crudo } from "./almacen";
 // resto de la capa: todo se filtra por cliente y alcance de la cuenta, las
 // credenciales escritas se ocultan y nada se borra salvo las cuentas que el
 // administrador del cliente elimina (como el prototipo).
+//
+// Lo exportado (lecturas crudas, conversiones y filtros) lo reutilizan los
+// archivos de la administración (adminTickets, adminTrabajos, adminComercial).
 
 const d = () => almacen().d;
-const ok = { ok: true as const, datos: null };
-const fallo = (error: string, campos?: Record<string, string>) => ({ ok: false as const, error, campos });
+export const ok = { ok: true as const, datos: null };
+export const fallo = (error: string, campos?: Record<string, string>) => ({ ok: false as const, error, campos });
 
 // ── Filtros por contexto ────────────────────────────────────────────────────
-const enSuAlcance = (ctx: Contexto, sa: string | null | undefined) => !ctx.sucursales || (sa != null && ctx.sucursales.has(sa));
-const visible = (ctx: Contexto, x: Crudo) => x.cli === ctx.clienteId && enSuAlcance(ctx, x.sa);
+export const enSuAlcance = (ctx: Contexto, sa: string | null | undefined) => !ctx.sucursales || (sa != null && ctx.sucursales.has(sa));
+export const visible = (ctx: Contexto, x: Crudo) => x.cli === ctx.clienteId && enSuAlcance(ctx, x.sa);
 /** Listas de trabajos, cotizaciones y despachos: el admin (fuera de la vista cliente) ve las de todos los clientes. */
-const visibleLista = (ctx: Contexto, x: Crudo) => (ctx.tipo === "admin" && !ctx.vistaCliente) || visible(ctx, x);
+export const visibleLista = (ctx: Contexto, x: Crudo) => (ctx.tipo === "admin" && !ctx.vistaCliente) || visible(ctx, x);
 const region = (s: Crudo) => d().REGION[s.comuna] ?? "—";
 /** Sucursales del cliente en el alcance de la cuenta (ids del admin). */
-const sucursalesDe = (ctx: Contexto): Crudo[] => (d().SUC_ADM as Crudo[]).filter((s) => s.cli === ctx.clienteId && enSuAlcance(ctx, s.id));
-const sucursalActiva = (ctx: Contexto, sa: string) => sucursalesDe(ctx).find((s) => s.id === sa && s.estado !== "inactiva");
+export const sucursalesDe = (ctx: Contexto): Crudo[] => (d().SUC_ADM as Crudo[]).filter((s) => s.cli === ctx.clienteId && enSuAlcance(ctx, s.id));
+export const sucursalActiva = (ctx: Contexto, sa: string) => sucursalesDe(ctx).find((s) => s.id === sa && s.estado !== "inactiva");
 
 /** «Ahora» del demo: el día de DEMO_HOY con la hora real (prototipo: AHORA). */
-function ahora(): Date {
+export function ahora(): Date {
   const h = almacen().hoy;
   const n = new Date();
   return new Date(h.getFullYear(), h.getMonth(), h.getDate(), n.getHours(), n.getMinutes(), n.getSeconds());
@@ -39,12 +42,12 @@ function ahora(): Date {
 /** Sesiones de ejemplo de otros dispositivos: las del prototipo para el cliente (SESIONES) y para el admin (AP_SES). */
 const ejemplos = (ctx: Contexto): Crudo[] => (ctx.tipo === "cliente" ? d().SESIONES : ctx.vistaCliente ? [] : (d().AP_SES ?? []));
 
-const persona = (p: Crudo | null | undefined) => (p ? { id: p.id ?? "", nombre: p.n ?? "" } : null);
+export const persona = (p: Crudo | null | undefined) => (p ? { id: p.id ?? "", nombre: p.n ?? "" } : null);
 
 // ── Tickets ─────────────────────────────────────────────────────────────────
-const ticketsCrudos = (): Crudo[] => [...d().TICKETS, ...d().TK_OTROS];
+export const ticketsCrudos = (): Crudo[] => [...d().TICKETS, ...d().TK_OTROS];
 
-function ticketDto(t: Crudo): Ticket {
+export function ticketDto(t: Crudo): Ticket {
   return {
     id: t.id,
     clienteId: t.cli,
@@ -66,9 +69,9 @@ function ticketDto(t: Crudo): Ticket {
 }
 
 // ── Trabajos ────────────────────────────────────────────────────────────────
-const trabajosCrudos = (): Crudo[] => [...d().TRABAJOS, ...d().TP_OTROS];
+export const trabajosCrudos = (): Crudo[] => [...d().TRABAJOS, ...d().TP_OTROS];
 
-function trabajoDto(x: Crudo): Trabajo {
+export function trabajoDto(x: Crudo): Trabajo {
   const ticket = x.tkObj?.$ticket ?? (x.tipo === "tk" ? x.ref : null);
   return {
     id: x.id,
@@ -90,12 +93,12 @@ function trabajoDto(x: Crudo): Trabajo {
 }
 
 // ── Cotizaciones y despachos ────────────────────────────────────────────────
-const cotizCrudas = (): Crudo[] => [...d().COTIZ, ...d().AQ_COT];
-const despCrudos = (): Crudo[] => [...d().DESP, ...d().AQ_DESP];
+export const cotizCrudas = (): Crudo[] => [...d().COTIZ, ...d().AQ_COT];
+export const despCrudos = (): Crudo[] => [...d().DESP, ...d().AQ_DESP];
 
-const itemDto = (i: Crudo): ItemCotizacion => ({ codigo: i.cod, descripcion: i.desc, cantidad: i.cant, precio: i.precio, descuento: i.dsc ?? 0, servicio: !!i.serv });
+export const itemDto = (i: Crudo): ItemCotizacion => ({ codigo: i.cod, descripcion: i.desc, cantidad: i.cant, precio: i.precio, descuento: i.dsc ?? 0, servicio: !!i.serv });
 
-function cotizacionDto(c: Crudo): Cotizacion {
+export function cotizacionDto(c: Crudo): Cotizacion {
   return {
     folio: c.folio,
     clienteId: c.cli,
@@ -109,12 +112,13 @@ function cotizacionDto(c: Crudo): Cotizacion {
     observaciones: c.obs ?? "",
     aprobacion: c.aprob ? { fecha: aFechaHora(c.aprob.fecha), por: c.aprob.por ?? "", oc: c.aprob.oc ?? "", horario: c.aprob.horario ?? "" } : null,
     rechazo: c.rech ? { fecha: aFechaHora(c.rech.fecha), motivo: c.rech.motivo ?? "", comentario: c.rech.com ?? "" } : null,
-    anulacion: c.anul ? { fecha: aFechaHora(c.anul.fecha) } : null,
+    anulacion: c.anul ? { fecha: aFechaHora(c.anul.fecha), por: c.anul.por ?? "" } : null,
+    recordado: c.recordado ? aFechaHora(c.recordado) : null,
     solicitud: c.estado === "sol" ? { que: c.que ?? [], detalle: credencialesOcultas(c.det ?? ""), cuando: c.cuando ?? "", por: c.por ?? "" } : null,
   };
 }
 
-function despachoDto(x: Crudo): Despacho {
+export function despachoDto(x: Crudo): Despacho {
   return {
     id: x.id,
     cotizacion: x.cot,
@@ -122,6 +126,9 @@ function despachoDto(x: Crudo): Despacho {
     sucursalId: x.sa ?? null,
     estado: x.estado,
     fecha: x.fecha ? aFechaHora(x.fecha) : null,
+    agendado: x.agendado ? aFechaHora(x.agendado) : null,
+    salio: x.salio ? aFechaHora(x.salio) : null,
+    confirmado: x.conf ? aFechaHora(x.conf) : null,
     franja: x.vent ?? "",
     transporte: x.transp ?? "",
     seguimiento: x.seg ?? "",
@@ -190,7 +197,11 @@ interface Aux {
 }
 
 /** Repos de la vista cliente (fases 5 a 9). Se mezclan con los de reposDemo(). */
-export function reposClienteDemo(aux: Aux): Pick<Repos, "tickets" | "trabajos" | "cotizaciones" | "despachos"> & {
+export function reposClienteDemo(aux: Aux): {
+  tickets: Omit<Repos["tickets"], keyof TicketsAdmRepo>;
+  trabajos: Omit<Repos["trabajos"], keyof TrabajosAdmRepo>;
+  cotizaciones: Omit<Repos["cotizaciones"], keyof CotizacionesAdmRepo>;
+  despachos: Omit<Repos["despachos"], keyof DespachosAdmRepo>;
   cuentas: Pick<Repos["cuentas"], "listarCuentas" | "listarRoles" | "crearCuenta" | "actualizarCuenta" | "enviarEnlaceClave" | "generarClaveTemporal" | "suspenderCuenta" | "reactivarCuenta" | "eliminarCuenta">;
   perfil: Repos["perfil"];
   sesiones: Pick<Repos["sesiones"], "listarSesiones" | "cerrarSesion" | "cerrarOtrasSesiones">;
@@ -209,12 +220,14 @@ export function reposClienteDemo(aux: Aux): Pick<Repos, "tickets" | "trabajos" |
   return {
     tickets: {
       async listarTickets(ctx) {
-        return ticketsCrudos().filter((t) => visible(ctx, t)).map(ticketDto);
+        return ticketsCrudos().filter((t) => visibleLista(ctx, t)).map(ticketDto);
       },
-      async contactosSugeridos(ctx) {
+      async contactosSugeridos(ctx, clienteId) {
+        // Solo el admin (fuera de la vista cliente) elige el cliente.
+        const cli = ctx.tipo === "admin" && !ctx.vistaCliente ? clienteId : ctx.clienteId;
         const r: Record<string, { nombre: string; telefono: string }> = {};
         for (const u of d().CUENTAS_P as Crudo[]) {
-          if (u.cli !== ctx.clienteId || u.rol !== "r-tienda" || u.estado !== "activa" || u.alcance?.t !== "sucursales") continue;
+          if (!cli || u.cli !== cli || u.rol !== "r-tienda" || u.estado !== "activa" || u.alcance?.t !== "sucursales") continue;
           for (const sa of u.alcance.v) if (enSuAlcance(ctx, sa) && !r[sa]) r[sa] = { nombre: u.nombre, telefono: u.tel ?? "" };
         }
         return r;
@@ -246,14 +259,6 @@ export function reposClienteDemo(aux: Aux): Pick<Repos, "tickets" | "trabajos" |
       },
       confirmarSolucion: async () => fallo("Confírmalo en el sistema de tickets."),
       sigueFallando: async () => fallo("Reábrelo en el sistema de tickets."),
-      crearTicketParaCliente: async () => { throw new SinPermiso(); },
-      cambiarPrioridad: async () => { throw new SinPermiso(); },
-      asignarTecnico: async () => { throw new SinPermiso(); },
-      marcarEnTienda: async () => { throw new SinPermiso(); },
-      resolverTicket: async () => { throw new SinPermiso(); },
-      cerrarTicket: async () => { throw new SinPermiso(); },
-      reabrirTicket: async () => { throw new SinPermiso(); },
-      enviarMensajeTicket: async () => { throw new SinPermiso(); },
     },
 
     trabajos: {
@@ -278,10 +283,6 @@ export function reposClienteDemo(aux: Aux): Pick<Repos, "tickets" | "trabajos" |
         x.pedido = { fecha: pedido.fecha, motivo: credencialesOcultas(pedido.motivo) };
         return ok;
       },
-      agendarTrabajo: async () => { throw new SinPermiso(); },
-      marcarConfirmado: async () => { throw new SinPermiso(); },
-      reprogramarTrabajo: async () => { throw new SinPermiso(); },
-      cancelarTrabajo: async () => { throw new SinPermiso(); },
     },
 
     cotizaciones: {
@@ -292,7 +293,8 @@ export function reposClienteDemo(aux: Aux): Pick<Repos, "tickets" | "trabajos" |
         const s = sucursalActiva(ctx, x.sucursal);
         if (!s) return fallo("Elige una tienda de tu alcance.", { sucursal: "Elige la tienda." });
         const lista = ctx.clienteId === d().PUMA_ID ? d().COTIZ : d().AQ_COT;
-        const n = cotizCrudas().filter((c) => c.estado === "sol").length + 14;
+        // El mayor número usado + 1: contar solicitudes repetiría folios al cotizar o descartar una.
+        const n = Math.max(13, ...cotizCrudas().filter((c) => c.estado === "sol").map((c) => Number(String(c.folio).slice(-4)) || 0)) + 1;
         const sol = { folio: "SOL-2026-00" + n, estado: "sol", emit: ahora(), cli: ctx.clienteId, sa: s.id, suc: s.ref ?? null, titulo: x.que.join(", "), que: x.que, det: credencialesOcultas(x.detalle), cuando: x.cuando, ejec: d().QD_EJEC, por: ctx.nombre, items: [] };
         lista.push(sol);
         return { ok: true, datos: { id: sol.folio } };
@@ -324,13 +326,6 @@ export function reposClienteDemo(aux: Aux): Pick<Repos, "tickets" | "trabajos" |
         // El correo al ejecutivo sale en la etapa de datos; en el demo solo se acepta.
         return ok;
       },
-      crearCotizacion: async () => { throw new SinPermiso(); },
-      descartarSolicitud: async () => { throw new SinPermiso(); },
-      recordarCotizacion: async () => { throw new SinPermiso(); },
-      extenderValidez: async () => { throw new SinPermiso(); },
-      reactivarCotizacion: async () => { throw new SinPermiso(); },
-      anularCotizacion: async () => { throw new SinPermiso(); },
-      registrarAprobacion: async () => { throw new SinPermiso(); },
     },
 
     despachos: {
@@ -342,6 +337,7 @@ export function reposClienteDemo(aux: Aux): Pick<Repos, "tickets" | "trabajos" |
         if (!x) return fallo("No encontramos ese despacho.");
         if (x.estado !== "entr" || x.conforme !== null) return fallo("Este despacho no espera tu confirmación.");
         x.conforme = true;
+        x.conf = ahora();
         return ok;
       },
       async reportarProblemaDespacho(ctx, guia, p) {
@@ -352,10 +348,6 @@ export function reposClienteDemo(aux: Aux): Pick<Repos, "tickets" | "trabajos" |
         x.prob = { tipo: p.tipo, det: credencialesOcultas(p.detalle) };
         return ok;
       },
-      agendarDespacho: async () => { throw new SinPermiso(); },
-      marcarEnRuta: async () => { throw new SinPermiso(); },
-      registrarEntrega: async () => { throw new SinPermiso(); },
-      resolverProblemaDespacho: async () => { throw new SinPermiso(); },
     },
 
     cuentas: {
@@ -366,7 +358,7 @@ export function reposClienteDemo(aux: Aux): Pick<Repos, "tickets" | "trabajos" |
         const cli = ctx.clienteId ?? "";
         return (d().ROLES_P as Crudo[])
           .filter((r) => !r.cli || r.cli === cli)
-          .map((r): RolPortal => ({ id: r.id, nombre: r.nombre, descripcion: r.desc ?? "", alcance: r.alc ?? "libre", permisos: permisosRol(cli, r.id), base: !r.cli }));
+          .map((r): RolPortal => ({ id: r.id, nombre: r.nombre, descripcion: r.desc ?? "", alcance: r.alc ?? "libre", permisos: permisosRol(cli, r.id), base: !r.cli, ...(r.cli ? { clienteId: r.cli as string } : {}) }));
       },
       async crearCuenta(ctx, x: DatosCuenta) {
         const r = rolCrudo(x.rol);

@@ -22,8 +22,8 @@ export default async function Pagina({ params }: { params: Promise<{ id: string 
   const r = getRepos();
   const [datos, cuentas, roles, solicitudes] = await Promise.all([
     principalPanel("ficha", ctx, () => datosAdmin(ctx)),
-    // API: GET /admin/clientes/{id}/cuentas  (hoy el repositorio solo lista todas: se filtran en la ficha)
-    accesorioPanel("ficha.cuentas", ctx, () => r.panel.listarCuentas(ctx), []),
+    // API: GET /admin/clientes/{id}/cuentas
+    accesorioPanel("ficha.cuentas", ctx, () => r.panel.listarCuentasCliente(ctx, id), []),
     // API: GET /admin/roles
     accesorioPanel("ficha.roles", ctx, () => r.panel.listarRoles(ctx), []),
     // API: GET /admin/solicitudes-clave
@@ -31,12 +31,10 @@ export default async function Pagina({ params }: { params: Promise<{ id: string 
   ]);
   if (!datos) return <ErrorCarga titulo="Cliente" />;
   if (!datos.clientes.some((c) => c.id === id)) notFound();
-  // Solo las cuentas de este cliente viajan al navegador.
-  const suyas = cuentas.filter((u) => u.clienteId === id);
-  const pidieron = new Set(suyas.map((u) => u.id));
+  const pidieron = new Set(cuentas.map((u) => u.id));
   return (
-    <ProveedorAdmin datos={datos} cuentas={suyas}>
-      <FichaCliente id={id} cuentas={suyas} roles={roles} solicitudes={solicitudes.filter((s) => pidieron.has(s.cuentaId))} />
+    <ProveedorAdmin datos={datos} cuentas={cuentas}>
+      <FichaCliente id={id} cuentas={cuentas} roles={roles} solicitudes={solicitudes.filter((s) => pidieron.has(s.cuentaId))} />
     </ProveedorAdmin>
   );
 }

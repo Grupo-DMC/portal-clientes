@@ -1,5 +1,5 @@
 import "server-only";
-import { getRepos, ahoraTickets } from "@/lib/datos";
+import { getRepos, ahoraTickets, usandoDemo } from "@/lib/datos";
 import type { Contexto } from "@/lib/datos/contratos/comun";
 import type { Cotizacion, Despacho, Ticket, Trabajo } from "@/lib/datos/contratos/modulos";
 import { nombreLocal } from "@/lib/datos/reglas/texto";
@@ -119,23 +119,23 @@ export interface DatosTrabajos {
   ahora: string;
 }
 
-export async function cargarTrabajos(ctx: Contexto, modo: "cliente" | "admin", mock: ModoPrueba | null): Promise<Carga<DatosTrabajos>> {
+export async function cargarTrabajos(ctx: Contexto, mock: ModoPrueba | null): Promise<Carga<DatosTrabajos>> {
   const repos = getRepos();
   if (mock === "lento") await esperar(2500);
   try {
     const crudos = await principal("trabajos", ctx, async () => {
       if (mock === "error") throw new ErrorDePrueba();
       if (mock === "vacio") return null;
-      // API: GET /portal/trabajos?desde=&hasta= · GET /admin/trabajos
+      // API: GET /portal/trabajos?desde=&hasta=
       const L = await repos.trabajos.listarTrabajos(ctx);
       return mock === "incompleto" ? danarTrabajos(L) : L;
     }, [] as unknown);
     const [sucursales, visitas, cliente, ahora] = await Promise.all([
-      accesorio("sucursales", ctx, () => (modo === "admin" ? sucursalesAdmin(ctx) : sucursalesMini(ctx)), []),
-      modo === "admin" || mock === "vacio"
+      accesorio("sucursales", ctx, () => sucursalesMini(ctx), []),
+      mock === "vacio"
         ? Promise.resolve([])
         : accesorio("visitas", ctx, async () => (await repos.visitas.listarVisitas(ctx, { estado: "completada" })).map((v) => ({ folio: v.folio, fecha: v.fecha, inicio: v.inicio, sucursalId: v.sucursalId })), []),
-      modo === "admin" ? Promise.resolve("DMC") : accesorio("cliente", ctx, async () => (await repos.clientes.obtenerCliente(ctx))?.nombre ?? "", ""),
+      accesorio("cliente", ctx, async () => (await repos.clientes.obtenerCliente(ctx))?.nombre ?? "", ""),
       ahoraTickets(),
     ]);
     return { ok: true, trabajos: normalizarTrabajos(crudos), visitas, sucursales, cliente, ahora };
@@ -200,7 +200,8 @@ export async function cargarComercial(ctx: Contexto, modo: "cliente" | "admin", 
       sucursales,
       cliente,
       clientes,
-      ejecutivo: reciente?.ejecutivo ?? { nombre: "Gustavo Coloma", correo: "gcoloma@grupodmc.cl" },
+      // Sin cotizaciones: en el demo, el del prototipo; con datos reales no se inventa un nombre.
+      ejecutivo: reciente?.ejecutivo ?? (usandoDemo() ? { nombre: "Gustavo Coloma", correo: "gcoloma@grupodmc.cl" } : { nombre: "", correo: "" }),
     };
   } catch {
     return { ok: false };

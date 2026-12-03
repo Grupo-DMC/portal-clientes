@@ -9,11 +9,14 @@ import type { CambioPropio, ClienteAdm, ContadoresAdmin, ContadoresCliente, Dash
 import { SinPermiso } from "../errores";
 import type { CambiosCuenta, DatosCuentaAdm, Repos } from "../repos";
 import { credencialesOcultas, nombreLocal } from "../reglas/texto";
+import { contarComercialAdmin, contarComercialCliente } from "./comercial";
 import { bien, F, FH, fallo, filtroAlcance, idNum, mensajeBd, MIN, NO_CONECTADA, num, sid } from "./comun";
 import { cuentasDelPanel } from "./cuentas";
 import { reposNotificacionesSql } from "./notificaciones";
 import { catalogoRegiones } from "./regiones";
+import { contarTicketsVigentesSql } from "./tickets";
 import { hoyChile } from "./tiempo";
+import { contarTrabajosPidenFechaSql } from "./trabajosAdm";
 
 // Contadores de la barra lateral y la administración (equipo DMC) sobre DMC_Core.
 // Las lecturas del panel van en ámbito «admin» (es_admin = 1): solo con sesión de equipo
@@ -51,6 +54,8 @@ export function reposNavegacionSql(): Repos["navegacion"] {
       // El mismo filtro de alcance para varias columnas, con un solo parámetro.
       const sonda = filtroAlcance(ctx, "§", params);
       const alc = (col: string) => sonda.replace("§", col);
+      // Cada uno responde 0 por su cuenta si falta su migración.
+      const [tickets, comercial] = await Promise.all([contarTicketsVigentesSql(ctx), contarComercialCliente(ctx)]);
       try {
         const [f] = await consultar<{ sucursales: number; visitas: number; trabajos: number }>(
           ambitoCliente(cli),
@@ -60,31 +65,30 @@ export function reposNavegacionSql(): Repos["navegacion"] {
                       AND v.fecha_programada >= CAST(SYSDATETIME() AS date) AND v.fecha_programada < DATEADD(day, 7, CAST(SYSDATETIME() AS date))${alc("v.sucursal_id")}) AS trabajos`,
           params
         );
-        // Tickets, cotizaciones y despachos no tienen fuente real todavía: 0, no un número inventado.
-        return { ...CERO_CLIENTE, sucursales: num(f?.sucursales), visitas: num(f?.visitas), trabajosSemana: num(f?.trabajos) };
+        return { sucursales: num(f?.sucursales), visitas: num(f?.visitas), ticketsAbiertos: tickets, trabajosSemana: num(f?.trabajos), comercialPendiente: comercial };
       } catch (err) {
         // Los números del menú son accesorios: si fallan, el menú sigue sin ellos.
         log.warn("sql.contadoresCliente", { usuarioId: ctx.cuentaId, err });
-        return CERO_CLIENTE;
+        return { ...CERO_CLIENTE, ticketsAbiertos: tickets, comercialPendiente: comercial };
       }
     },
     async contadoresAdmin(ctx) {
       if (ctx.tipo !== "admin" || ctx.vistaCliente) return CERO_ADMIN;
+      const [tickets, trabajos, comercial] = await Promise.all([contarTicketsVigentesSql(ctx), contarTrabajosPidenFechaSql(ctx), contarComercialAdmin(ctx)]);
+      const propios = { ticketsVigentes: tickets, trabajosPidenFecha: trabajos, comercialPendiente: comercial };
       try {
-        const [f] = await consultar<{ clientes: number; sucursales: number; malls: number; cuentas: number; problemas: number; pidenFecha: number }>(
+        const [f] = await consultar<{ clientes: number; sucursales: number; malls: number; cuentas: number; problemas: number }>(
           AMBITO_ADMIN,
           `SELECT (SELECT COUNT(*) FROM clientes.cliente WHERE activo = 1) AS clientes,
                   (SELECT COUNT(*) FROM clientes.sucursal WHERE activo = 1) AS sucursales,
                   (SELECT COUNT(*) FROM clientes.mall WHERE activo = 1) AS malls,
                   (SELECT COUNT(*) FROM seguridad.usuario_cliente WHERE activo = 1) AS cuentas,
-                  (SELECT COUNT(*) FROM tecnico.problema p JOIN tecnico.visita v ON v.id = p.visita_id WHERE v.activo = 1 AND p.estado <> 'RESUELTO') AS problemas,
-                  (SELECT COUNT(*) FROM portal.trabajo tr JOIN tecnico.visita v ON v.id = tr.visita_id
-                    WHERE tr.estado = 'repr' AND v.activo = 1 AND v.estado = 'PROGRAMADA' AND v.fecha_programada >= CAST(SYSDATETIME() AS date)) AS pidenFecha`
+                  (SELECT COUNT(*) FROM tecnico.problema p JOIN tecnico.visita v ON v.id = p.visita_id WHERE v.activo = 1 AND p.estado <> 'RESUELTO') AS problemas`
         );
-        return { ...CERO_ADMIN, trabajosPidenFecha: num(f?.pidenFecha), problemasAbiertos: num(f?.problemas), clientes: num(f?.clientes), sucursales: num(f?.sucursales), malls: num(f?.malls), cuentas: num(f?.cuentas) };
+        return { ...propios, problemasAbiertos: num(f?.problemas), clientes: num(f?.clientes), sucursales: num(f?.sucursales), malls: num(f?.malls), cuentas: num(f?.cuentas) };
       } catch (err) {
         log.warn("sql.contadoresAdmin", { usuarioId: ctx.cuentaId, err });
-        return CERO_ADMIN;
+        return { ...CERO_ADMIN, ...propios };
       }
     },
   };

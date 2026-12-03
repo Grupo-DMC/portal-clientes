@@ -72,6 +72,7 @@ function clienteAdm(c: Crudo): ClienteAdm {
     marcas: c.marcas,
     sucursales: sucursales().filter((s) => s.cli === c.id).length,
     cuentas: cuentas().filter((u) => u.cli === c.id).length,
+    cuentasActivas: cuentas().filter((u) => u.cli === c.id && u.estado !== "suspendida").length,
     visitasAnio: c.vis ?? 0,
     ultimaVisita: c.ult ? aFecha(c.ult) : null,
     planCalibracion: c.plan ?? null,
@@ -131,7 +132,7 @@ function mallAdm(m: Crudo): MallAdm {
 /**
  * Cuenta del portal. Si su rol es propio de su cliente (ROLES_P con `cli`, no
  * sale en listarRoles), viaja además con su nombre y permisos para que el panel
- * no quede en blanco (campos extra: el contrato aún no los declara).
+ * no quede en blanco.
  */
 function cuentaDto(u: Crudo): CuentaPortal {
   const r = (d().ROLES_P as Crudo[]).find((x) => x.id === u.rol);
@@ -151,7 +152,7 @@ function cuentaDto(u: Crudo): CuentaPortal {
     ultimoIngreso: u.ult ? aFecha(u.ult) : null,
     bitacora: (u.bit ?? []).map((b: Crudo) => ({ fecha: aFecha(b.f), texto: b.txt })),
   };
-  return r?.cli ? Object.assign(dto, { rolNombre: String(r.nombre ?? ""), permisos: [...(r.perms ?? [])] }) : dto;
+  return r?.cli ? { ...dto, rolNombre: String(r.nombre ?? ""), permisos: [...(r.perms ?? [])] } : dto;
 }
 
 /** Recalcula lo que depende de las sucursales (prototipo: edSync). */

@@ -48,12 +48,10 @@ export const cuando = (iso: string | null, hoy: string) => {
 export function infoRol(u: CuentaPortal, roles: RolPortal[]): { nombre: string; descripcion: string; permisos: string[]; conocido: boolean } {
   const r = roles.find((x) => x.id === u.rolId);
   if (r) return { nombre: r.nombre, descripcion: r.descripcion ?? "", permisos: r.permisos ?? [], conocido: true };
-  // Campos opcionales que puede traer la cuenta cuando su rol no está en la lista (contrato: aún no declarados).
-  const x = u as CuentaPortal & { rolNombre?: unknown; permisos?: unknown };
   return {
-    nombre: typeof x.rolNombre === "string" && x.rolNombre.trim() ? x.rolNombre : u.rolId ? "Rol propio" : "Sin rol",
+    nombre: u.rolNombre?.trim() || (u.rolId ? "Rol propio" : "Sin rol"),
     descripcion: u.rolId ? "Rol creado por el cliente para su empresa." : "",
-    permisos: Array.isArray(x.permisos) ? x.permisos.filter((k): k is string => typeof k === "string") : [],
+    permisos: Array.isArray(u.permisos) ? u.permisos : [],
     conocido: false,
   };
 }
