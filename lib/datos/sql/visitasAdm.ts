@@ -27,7 +27,7 @@ interface Fila {
   ini_prog: number | null; ini: number | null; fin: number | null; tiene_acta: number;
   motivo: string | null; motivo_codigo: string; tec_id: string; tec: string; ay_id: string | null; ay: string | null;
   fotos: number; videos: number; observaciones: string | null; solicitado: string | null;
-  r_cargo: string | null; f_nombre: string | null; f_rut: string | null; cancelacion: string | null;
+  r_cargo: string | null; f_nombre: string | null; f_rut: string | null; f_imagen: number | null; cancelacion: string | null;
 }
 
 const selectVisitas = (conFolio: boolean) => `SELECT v.id, v.folio, v.sucursal_id, v.cliente_id, ${F("v.fecha_programada")} AS fecha, v.estado AS estado_bd,
@@ -35,14 +35,14 @@ const selectVisitas = (conFolio: boolean) => `SELECT v.id, v.folio, v.sucursal_i
        CASE WHEN e.visita_id IS NULL THEN 0 ELSE 1 END AS tiene_acta,
        cm.nombre AS motivo, v.motivo_codigo, t.id AS tec_id, t.nombre_completo AS tec, ta.id AS ay_id, ta.nombre_completo AS ay,
        (SELECT COUNT(*) FROM tecnico.visita_foto f WHERE f.visita_id = v.id AND f.activo = 1 AND f.interno = 0 AND f.contenido IS NOT NULL) AS fotos,
-       (SELECT COUNT(*) FROM tecnico.visita_video vv WHERE vv.visita_id = v.id AND vv.activo = 1 AND vv.interno = 0 AND vv.subida_completa = 1) AS videos,
-       e.observaciones, v.trabajo_solicitado AS solicitado, e.responsable_cargo AS r_cargo, fi.nombre AS f_nombre, fi.rut AS f_rut, cn.motivo AS cancelacion
+       (SELECT COUNT(*) FROM tecnico.visita_video vv WHERE vv.visita_id = v.id AND vv.activo = 1 AND vv.interno = 0 AND vv.subida_completa = 1 AND vv.contenido IS NOT NULL) AS videos,
+       e.observaciones, v.trabajo_solicitado AS solicitado, e.responsable_cargo AS r_cargo, fi.nombre AS f_nombre, fi.rut AS f_rut, fi.imagen AS f_imagen, cn.motivo AS cancelacion
   FROM tecnico.visita v
   JOIN tecnico.tecnico t ON t.id = v.tecnico_id
   LEFT JOIN tecnico.tecnico ta ON ta.id = v.tecnico_ayudante_id
   LEFT JOIN tecnico.catalogo_motivo cm ON cm.codigo = v.motivo_codigo
   LEFT JOIN tecnico.visita_ejecucion e ON e.visita_id = v.id
- OUTER APPLY (SELECT TOP 1 x.nombre, x.rut FROM tecnico.visita_firma x WHERE x.visita_id = v.id AND x.rol = 'TIENDA' ORDER BY x.firmado_en DESC) fi
+ OUTER APPLY (SELECT TOP 1 x.nombre, x.rut, CASE WHEN DATALENGTH(x.contenido) > 0 THEN 1 ELSE 0 END AS imagen FROM tecnico.visita_firma x WHERE x.visita_id = v.id AND x.rol = 'TIENDA' ORDER BY x.firmado_en DESC) fi
  OUTER APPLY (SELECT TOP 1 h.motivo FROM tecnico.visita_estado_historial h
                WHERE h.visita_id = v.id AND h.estado IN ('CANCELADA', 'CANCELADA_ADMIN') AND v.estado IN ('CANCELADA', 'CANCELADA_ADMIN') ORDER BY h.id DESC) cn
  WHERE v.activo = 1${conFolio ? " AND v.folio = @folio" : ""}
@@ -112,7 +112,7 @@ async function leerVisitas(ctx: Contexto, folio?: string): Promise<{ filas: Fila
       ayudante: f.ay_id ? { id: sid(f.ay_id), nombre: f.ay ?? "" } : null,
       trabajos: tr.get(sid(f.id)) ?? [],
       problemas: pb.get(sid(f.id)) ?? [],
-      firma: f.f_nombre ? { nombre: f.f_nombre, cargo: f.r_cargo ?? "", rut: rutFirma(f.f_rut, ctx.rutCompleto) } : null,
+      firma: f.f_nombre ? { nombre: f.f_nombre, cargo: f.r_cargo ?? "", rut: rutFirma(f.f_rut, ctx.rutCompleto), imagen: num(f.f_imagen ?? 0) === 1 } : null,
       fotos: num(f.fotos),
       videos: num(f.videos),
       // En una visita cancelada las «notas» son el motivo de la cancelación.

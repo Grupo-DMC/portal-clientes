@@ -29,7 +29,8 @@ export function useTituloPagina(t: string | null) {
   }, [t, fijar]);
 }
 
-// Vista cliente del admin: el portal se ve en solo lectura. La fuente de verdad es
+// Vista cliente del admin: el portal se ve en solo lectura (única excepción: pedir
+// otra fecha de un trabajo, app/actions/portal.ts). La fuente de verdad es
 // el servidor (ctx.soloLectura en contextoPortal; exigirContexto({ escritura: true })
 // rechaza toda escritura). Las páginas pasan `soloLectura={ctx.soloLectura}` a su
 // componente; este hook es para piezas cliente profundas que no reciben la prop.
@@ -295,7 +296,7 @@ function Cuerpo({ modo, grupos, contadores, usuario, cliente, noLeidas, demo, es
           {vistaCliente && (
             <div className="vc-bar" role="status">
               <span>
-                Estás viendo el portal de <b>{vistaCliente}</b> como administrador. Nada se puede modificar.
+                Estás viendo el portal de <b>{vistaCliente}</b> como administrador: solo lectura, salvo pedir otra fecha de un trabajo.
               </span>
               <form action={salirVistaCliente}>
                 <button type="submit">Volver a la administración</button>

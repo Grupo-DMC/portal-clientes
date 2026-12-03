@@ -2,6 +2,7 @@
 import { useState, useTransition } from "react";
 import { agendarVisitaDeProblema, guardarProblema } from "@/app/actions/panel/problemas";
 import { IcCalendario } from "@/components/ui/Iconos";
+import { Selector } from "@/components/ui/Selector";
 import { useToast } from "@/components/ui/Toast";
 import type { Problema } from "@/lib/datos/contratos/modulos";
 import { iniciales, plural } from "@/lib/datos/reglas/texto";
@@ -150,15 +151,11 @@ function Editor({ p, tipos, onCerrar }: { p: Problema; tipos: string[]; onCerrar
     <div className="pb-edit">
       <label>
         Estado
-        <select value={estado} onChange={(e) => setEstado(e.target.value)}>
-          {Object.entries(ESTADOS).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
-        </select>
+        <Selector etiqueta="Estado" valor={estado} onCambio={setEstado} opciones={Object.entries(ESTADOS).map(([k, l]) => ({ valor: k, texto: l }))} />
       </label>
       <label>
         Tipo
-        <select value={tipo} onChange={(e) => setTipo(e.target.value)}>
-          {opciones.map((t) => <option key={t}>{t}</option>)}
-        </select>
+        <Selector etiqueta="Tipo" valor={tipo} onCambio={setTipo} opciones={opciones.map((t) => ({ valor: t, texto: t }))} />
       </label>
       <div className="bt">
         <button type="button" className="btn-out sm" onClick={onCerrar}>Cancelar</button>

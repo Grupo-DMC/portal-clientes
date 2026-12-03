@@ -6,6 +6,7 @@ import { clp } from "@/components/portal/comun";
 import { totales } from "@/components/portal/comercial/comun";
 import { IcCerrar } from "@/components/ui/Iconos";
 import { PanelLateral } from "@/components/ui/PanelLateral";
+import { Selector } from "@/components/ui/Selector";
 import { useToast } from "@/components/ui/Toast";
 import type { CatalogoComercial, Cotizacion } from "@/lib/datos/contratos/modulos";
 import { OBSERVACIONES_COTIZACION, validarCotizacion } from "@/lib/datos/reglas/comercial";
@@ -59,6 +60,7 @@ export function NuevaCotizacion({ solicitud: sol, clientes, tiendas, catalogo, o
   const siguiente = useRef(1);
 
   const sinCatalogo = !productos.length || !ejecutivos.length;
+  const opcionesProducto = productos.map((p) => ({ valor: p.codigo, texto: `${p.codigo} · ${p.descripcion} · ${clp(p.precio)}${p.servicio ? " (servicio)" : ""}` }));
   const item = (l: Linea) => {
     const p = porCodigo.get(l.codigo);
     return { codigo: l.codigo, descripcion: p?.descripcion ?? "", cantidad: Number(l.cantidad) || 0, precio: p?.precio ?? 0, descuento: Math.min(100, Number(l.descuento) || 0), servicio: p?.servicio ?? false };
@@ -143,18 +145,12 @@ export function NuevaCotizacion({ solicitud: sol, clientes, tiendas, catalogo, o
               <div className="g2">
                 <div className="fr">
                   <label htmlFor="aqNCli">Cliente</label>
-                  <select className={inp("cliente")} id="aqNCli" value={cliente} disabled={!!sol} autoFocus={!sol} onChange={(e) => { setCliente(e.target.value); setTienda(""); limpiar("cliente", "sucursal"); }} aria-describedby="aqNclienteMsg">
-                    <option value="">Elige el cliente</option>
-                    {lista.map(([id, c]) => <option key={id} value={id}>{c.nombre}</option>)}
-                  </select>
+                  <Selector className={inp("cliente")} id="aqNCli" etiqueta="Cliente" valor={cliente} disabled={!!sol} autoFocus={!sol} onCambio={(v) => { setCliente(v); setTienda(""); limpiar("cliente", "sucursal"); }} invalido={!!err.cliente} describedBy="aqNclienteMsg" opciones={[{ valor: "", texto: "Elige el cliente" }, ...lista.map(([id, c]) => ({ valor: id, texto: c.nombre }))]} />
                   {msg("cliente")}
                 </div>
                 <div className="fr">
                   <label htmlFor="aqNSuc">Tienda</label>
-                  <select className={inp("sucursal")} id="aqNSuc" value={tienda} disabled={!cliente} onChange={(e) => { setTienda(e.target.value); limpiar("sucursal"); }} aria-describedby="aqNsucursalMsg">
-                    <option value="">{cliente ? `Elige una tienda (${activas(cliente).length})` : "Elige primero el cliente"}</option>
-                    {cliente && activas(cliente).map((s) => <option key={s.id} value={s.id}>{s.nombre}</option>)}
-                  </select>
+                  <Selector className={inp("sucursal")} id="aqNSuc" etiqueta="Tienda" valor={tienda} disabled={!cliente} onCambio={(v) => { setTienda(v); limpiar("sucursal"); }} invalido={!!err.sucursal} describedBy="aqNsucursalMsg" opciones={[{ valor: "", texto: cliente ? `Elige una tienda (${activas(cliente).length})` : "Elige primero el cliente" }, ...(cliente ? activas(cliente).map((s) => ({ valor: s.id, texto: s.nombre })) : [])]} />
                   {msg("sucursal")}
                 </div>
               </div>
@@ -166,9 +162,7 @@ export function NuevaCotizacion({ solicitud: sol, clientes, tiendas, catalogo, o
                 </div>
                 <div className="fr">
                   <label htmlFor="aqNEj">Ejecutivo</label>
-                  <select className={inp("ejecutivo")} id="aqNEj" value={ejecutivo} onChange={(e) => { setEjecutivo(e.target.value); limpiar("ejecutivo"); }} aria-describedby="aqNejecutivoMsg">
-                    {ejecutivos.map((e) => <option key={e.correo} value={e.correo}>{e.nombre}</option>)}
-                  </select>
+                  <Selector className={inp("ejecutivo")} id="aqNEj" etiqueta="Ejecutivo" valor={ejecutivo} onCambio={(v) => { setEjecutivo(v); limpiar("ejecutivo"); }} invalido={!!err.ejecutivo} describedBy="aqNejecutivoMsg" opciones={ejecutivos.map((e) => ({ valor: e.correo, texto: e.nombre }))} />
                   {msg("ejecutivo")}
                 </div>
               </div>
@@ -182,9 +176,7 @@ export function NuevaCotizacion({ solicitud: sol, clientes, tiendas, catalogo, o
                     const x = item(l);
                     return (
                       <div className="aq-it" key={l.clave}>
-                        <select className="input" value={l.codigo} aria-label={`Producto ${i + 1}`} onChange={(e) => editar(l.clave, { codigo: e.target.value })}>
-                          {productos.map((p) => <option key={p.codigo} value={p.codigo}>{p.codigo} · {p.descripcion} · {clp(p.precio)}{p.servicio ? " (servicio)" : ""}</option>)}
-                        </select>
+                        <Selector className="input" valor={l.codigo} etiqueta={`Producto ${i + 1}`} onCambio={(v) => editar(l.clave, { codigo: v })} opciones={opcionesProducto} />
                         <input className="input" inputMode="numeric" maxLength={8} value={l.cantidad} aria-label={`Cantidad ${i + 1}`} onChange={(e) => editar(l.clave, { cantidad: e.target.value.replace(/\D/g, "") })} />
                         <input className="input" inputMode="numeric" maxLength={3} value={l.descuento} aria-label={`Descuento ${i + 1}`} onChange={(e) => editar(l.clave, { descuento: e.target.value.replace(/\D/g, "") })} />
                         <b className="aq-lt">{clp(totales({ items: [x] }).neto)}</b>
@@ -211,10 +203,7 @@ export function NuevaCotizacion({ solicitud: sol, clientes, tiendas, catalogo, o
               <div className="g2">
                 <div className="fr">
                   <label htmlFor="aqNVal">Validez</label>
-                  <select className="input" id="aqNVal" value={validez} onChange={(e) => setValidez(e.target.value === "30" ? 30 : 15)}>
-                    <option value="15">15 días</option>
-                    <option value="30">30 días</option>
-                  </select>
+                  <Selector className="input" id="aqNVal" etiqueta="Validez" valor={String(validez)} onCambio={(v) => setValidez(v === "30" ? 30 : 15)} opciones={[{ valor: "15", texto: "15 días" }, { valor: "30", texto: "30 días" }]} />
                   {msg("validez")}
                 </div>
                 <div />

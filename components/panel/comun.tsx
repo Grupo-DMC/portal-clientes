@@ -21,6 +21,7 @@ import { SelectorFechas } from "@/components/ui/Fechas";
 import { MenuAcciones, type AccionMenu } from "@/components/ui/Menus";
 import { DialogoConfirmacion, Modal } from "@/components/ui/Modal";
 import { PanelLateral } from "@/components/ui/PanelLateral";
+import { Selector } from "@/components/ui/Selector";
 import { useToast } from "@/components/ui/Toast";
 import type { Resultado } from "@/lib/datos/contratos/comun";
 import type { ClienteAdm, CuentaPortal, MallAdm, SucursalAdm } from "@/lib/datos/contratos/modulos";
@@ -175,8 +176,10 @@ export function useAccion() {
   };
 }
 
-const enfocarError = (raiz: HTMLElement | null) => setTimeout(() => raiz?.querySelector<HTMLElement>(".input.err, select.err")?.focus(), 30);
+const enfocarError = (raiz: HTMLElement | null) => setTimeout(() => raiz?.querySelector<HTMLElement>(".input.err")?.focus(), 30);
 const inp = (err?: string) => "input" + (err ? " err" : "");
+/** Opciones de los campos «sin indicar / sí / no» de clientes y sucursales. */
+const OPC_TRI = [{ valor: "", texto: "Sin indicar" }, { valor: "si", texto: "Sí" }, { valor: "no", texto: "No" }];
 
 /**
  * `cuentas` (opcional) afina el aviso de «¿Desactivar cliente?»: solo cuentan
@@ -613,9 +616,7 @@ function FormCliente({ id, onCerrar }: { id: string | null; onCerrar: () => void
           <h3><i>2</i>Planes</h3>
           <div className="g2">
             <Fila etiqueta={<>En plan de calibración {O}</>} htmlFor="edCPlan" ayuda="Si está en plan, todas sus sucursales lo están. Si no, cada sucursal puede estarlo por su cuenta.">
-              <select className="input" id="edCPlan" value={f.plan} onChange={(e) => set("plan")(e.target.value)}>
-                <option value="">Sin indicar</option><option value="si">Sí</option><option value="no">No</option>
-              </select>
+              <Selector className="input" id="edCPlan" etiqueta="En plan de calibración" valor={f.plan} onCambio={set("plan")} opciones={OPC_TRI} />
             </Fila>
             <Fila etiqueta={<>Garantía, en meses {O}</>} htmlFor="edCGar" error={err.garantiaMeses} ayuda="Cubre todos sus locales desde la instalación de cada uno. Un local con garantía propia manda sobre esta.">
               <input className={inp(err.garantiaMeses)} id="edCGar" type="number" inputMode="numeric" min={1} max={120} value={f.gar} onChange={(e) => set("gar")(e.target.value)} placeholder="12" />
@@ -772,15 +773,10 @@ function FormSucursal({ inicial, onCerrar, onCreada, onNuevoMall }: { inicial: {
           <h3><i>1</i>Cliente y marca</h3>
           <div className="g2">
             <Fila etiqueta="Cliente" htmlFor="edSCli" error={err.clienteId} ayuda={c ? (id ? "Para pasarla a otro cliente, desactívala y crea una nueva." : c.sucursales ? `Ya tiene ${c.sucursales} ${plural(c.sucursales, "sucursal", "sucursales")}.` : "Será su primera sucursal.") : undefined}>
-              <select className={inp(err.clienteId)} id="edSCli" value={f.cli} disabled={!!id} onChange={(e) => set("cli")(e.target.value)}>
-                <option value="">Elige el cliente</option>
-                {clis.map((x) => <option key={x.id} value={x.id}>{x.nombre}</option>)}
-              </select>
+              <Selector className={inp(err.clienteId)} id="edSCli" etiqueta="Cliente" invalido={!!err.clienteId} valor={f.cli} disabled={!!id} onCambio={set("cli")} placeholder="Elige el cliente" opciones={[{ valor: "", texto: "Elige el cliente" }, ...clis.map((x) => ({ valor: x.id, texto: x.nombre }))]} />
             </Fila>
             <Fila etiqueta="Marca" htmlFor="edSMar">
-              <select className="input" id="edSMar" value={f.marca} disabled={!c || c.marcas.length < 2} onChange={(e) => set("marca")(e.target.value)}>
-                {c ? c.marcas.map((x) => <option key={x} value={x}>{x}</option>) : <option value="">Elige primero el cliente</option>}
-              </select>
+              <Selector className="input" id="edSMar" etiqueta="Marca" valor={f.marca} disabled={!c || c.marcas.length < 2} onCambio={set("marca")} placeholder="Elige la marca" opciones={c ? c.marcas.map((x) => ({ valor: x, texto: x })) : [{ valor: "", texto: "Elige primero el cliente" }]} />
             </Fila>
           </div>
         </section>
@@ -789,11 +785,19 @@ function FormSucursal({ inicial, onCerrar, onCreada, onNuevoMall }: { inicial: {
           <div className="ed-form">
             <div className="g2">
               <Fila etiqueta={<>Mall {O}</>} htmlFor="edSMall" error={err.mallId}>
-                <select className={inp(err.mallId)} id="edSMall" value={f.mall} onChange={(e) => elegirMall(e.target.value)}>
-                  <option value="">Sin mall (a la calle)</option>
-                  {malls.map((x) => <option key={x.id} value={x.id}>{x.nombre}{"estado" in x && x.estado !== "activo" ? " (inactivo)" : ""}</option>)}
-                  <option value="__new">+ Agregar un mall nuevo…</option>
-                </select>
+                <Selector
+                  className={inp(err.mallId)}
+                  id="edSMall"
+                  etiqueta="Mall"
+                  invalido={!!err.mallId}
+                  valor={f.mall}
+                  onCambio={elegirMall}
+                  opciones={[
+                    { valor: "", texto: "Sin mall (a la calle)" },
+                    ...malls.map((x) => ({ valor: x.id, texto: x.nombre + ("estado" in x && x.estado !== "activo" ? " (inactivo)" : "") })),
+                    { valor: "__new", texto: "+ Agregar un mall nuevo…" },
+                  ]}
+                />
               </Fila>
               <Fila etiqueta="Nombre de la sucursal" htmlFor="edSNom" error={err.nombre}>
                 <input className={inp(err.nombre)} id="edSNom" value={f.nombre} onChange={(e) => set("nombre")(e.target.value)} maxLength={80} autoComplete="off" />
@@ -821,9 +825,7 @@ function FormSucursal({ inicial, onCerrar, onCreada, onNuevoMall }: { inicial: {
                 <datalist id="edComunas">{comunas.map((k) => <option key={k} value={k} />)}</datalist>
               </Fila>
               <Fila etiqueta="Región" htmlFor="edSReg" error={err.region}>
-                <select className={inp(err.region)} id="edSReg" value={f.region} disabled={!!m} onChange={(e) => set("region")(e.target.value)}>
-                  {a.datos.regiones.map((r) => <option key={r} value={r}>{r}</option>)}
-                </select>
+                <Selector className={inp(err.region)} id="edSReg" etiqueta="Región" invalido={!!err.region} valor={f.region} disabled={!!m} onCambio={set("region")} placeholder="Elige la región" opciones={a.datos.regiones.map((r) => ({ valor: r, texto: r }))} />
               </Fila>
             </div>
             <div className="g2">
@@ -855,9 +857,7 @@ function FormSucursal({ inicial, onCerrar, onCreada, onNuevoMall }: { inicial: {
                 <p className="msg" role={err.instalacion ? "alert" : undefined}>{err.instalacion ?? ""}</p>
               </div>
               <Fila etiqueta={<>Es remota {O}</>} htmlFor="edSRem">
-                <select className="input" id="edSRem" value={f.remota} onChange={(e) => set("remota")(e.target.value)}>
-                  <option value="">Sin indicar</option><option value="si">Sí</option><option value="no">No</option>
-                </select>
+                <Selector className="input" id="edSRem" etiqueta="Es remota" valor={f.remota} onCambio={set("remota")} opciones={OPC_TRI} />
               </Fila>
             </div>
             <div className="g2">
@@ -865,9 +865,7 @@ function FormSucursal({ inicial, onCerrar, onCreada, onNuevoMall }: { inicial: {
                 <input className={inp(err.garantiaMeses)} id="edSGar" type="number" inputMode="numeric" min={1} max={120} value={f.gar} onChange={(e) => set("gar")(e.target.value)} placeholder="12" />
               </Fila>
               <Fila etiqueta="En plan de calibración" htmlFor="edSPlan" ayuda={enPlan ? "Todas las tiendas de un cliente en plan lo están. Se cambia en el cliente." : c ? "El cliente no está en plan: esta tienda puede estarlo por su cuenta." : undefined}>
-                <select className="input" id="edSPlan" value={enPlan ? "si" : f.plan} disabled={enPlan || !c} onChange={(e) => set("plan")(e.target.value)}>
-                  {enPlan ? <option value="si">Sí, por el plan de su cliente</option> : <><option value="">Sin indicar</option><option value="si">Sí</option><option value="no">No</option></>}
-                </select>
+                <Selector className="input" id="edSPlan" etiqueta="En plan de calibración" valor={enPlan ? "si" : f.plan} disabled={enPlan || !c} onCambio={set("plan")} opciones={enPlan ? [{ valor: "si", texto: "Sí, por el plan de su cliente" }] : OPC_TRI} />
               </Fila>
             </div>
           </div>
@@ -947,9 +945,7 @@ function FormMall({ id, alCrear, onCerrar }: { id: string | null; alCrear?: (m: 
             <datalist id="edComunasM">{comunas.map((k) => <option key={k} value={k} />)}</datalist>
           </Fila>
           <Fila etiqueta="Región" htmlFor="edMReg" error={err.region}>
-            <select className={inp(err.region)} id="edMReg" value={f.region} onChange={(e) => setF({ ...f, region: e.target.value })}>
-              {a.datos.regiones.map((r) => <option key={r} value={r}>{r}</option>)}
-            </select>
+            <Selector className={inp(err.region)} id="edMReg" etiqueta="Región" invalido={!!err.region} valor={f.region} onCambio={(v) => setF({ ...f, region: v })} placeholder="Elige la región" opciones={a.datos.regiones.map((r) => ({ valor: r, texto: r }))} />
           </Fila>
         </div>
         {!alCrear && (

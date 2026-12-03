@@ -5,6 +5,7 @@ import { actualizarCuentaAdm, claveTemporalAdm, crearCuentaAdm, eliminarCuentaAd
 import { BotonConfirmar } from "@/components/ui/BotonConfirmar";
 import { CampoTelefono, ClaveUnaVez, Estado, Fila } from "@/components/ui/Campos";
 import { PanelLateral } from "@/components/ui/PanelLateral";
+import { Selector } from "@/components/ui/Selector";
 import { useToast } from "@/components/ui/Toast";
 import type { CuentaPortal, RolPortal, SolicitudClaveAdm } from "@/lib/datos/contratos/modulos";
 import { hhmm } from "@/lib/datos/reglas/fechas";
@@ -100,11 +101,17 @@ function EligeAlcance({ cli, a, onCambio, error, radios }: { cli: string; a: Alc
           ))}
         </div>
       ) : (
-        <select id="cuFAlc" className={"input" + (error ? " err" : "")} value={a.t} disabled={!cli} onChange={(e) => onCambio({ t: e.target.value as Alc["t"], v: [] })} aria-describedby="cuFAlcMsg">
-          <option value="todo">Todo el cliente</option>
-          <option value="regiones">Solo algunas regiones</option>
-          <option value="sucursales">Solo algunas sucursales</option>
-        </select>
+        <Selector
+          id="cuFAlc"
+          etiqueta="Qué puede ver"
+          className={"input" + (error ? " err" : "")}
+          invalido={!!error}
+          valor={a.t}
+          disabled={!cli}
+          onCambio={(v) => onCambio({ t: v as Alc["t"], v: [] })}
+          describedBy="cuFAlcMsg"
+          opciones={[{ valor: "todo", texto: "Todo el cliente" }, { valor: "regiones", texto: "Solo algunas regiones" }, { valor: "sucursales", texto: "Solo algunas sucursales" }]}
+        />
       )}
       {cli && a.t !== "todo" && (
         <div className="cu-chk" role="group" aria-label={a.t === "regiones" ? "Regiones que ve" : "Sucursales que ve"}>
@@ -171,10 +178,7 @@ function NuevaCuenta({ clienteInicial, roles, onCerrar, onCreada }: { clienteIni
     >
       <div ref={raiz} className="cu-form" style={{ paddingTop: 16 }}>
         <Fila etiqueta="Cliente" htmlFor="cuFCli" error={err.clienteId}>
-          <select id="cuFCli" className={"input" + (err.clienteId ? " err" : "")} value={f.cli} onChange={(e) => { set("cli", "clienteId")(e.target.value); setA({ t: "todo", v: [] }); }}>
-            <option value="">Elige el cliente</option>
-            {clis.map((c) => <option key={c.id} value={c.id}>{c.nombre}</option>)}
-          </select>
+          <Selector id="cuFCli" etiqueta="Cliente" className={"input" + (err.clienteId ? " err" : "")} invalido={!!err.clienteId} valor={f.cli} onCambio={(v) => { set("cli", "clienteId")(v); setA({ t: "todo", v: [] }); }} placeholder="Elige el cliente" opciones={[{ valor: "", texto: "Elige el cliente" }, ...clis.map((c) => ({ valor: c.id, texto: c.nombre }))]} />
         </Fila>
         <div className="g2">
           <Fila etiqueta="Nombre y apellido" htmlFor="cuFNom" error={err.nombre}>
@@ -189,9 +193,7 @@ function NuevaCuenta({ clienteInicial, roles, onCerrar, onCreada }: { clienteIni
             <CampoTelefono id="cuFTel" valor={f.tel} onCambio={set("tel", "telefono")} error={err.telefono} />
           </Fila>
           <Fila etiqueta="Rol" htmlFor="cuFRol" error={err.rol}>
-            <select id="cuFRol" className={"input" + (err.rol ? " err" : "")} value={f.rol} disabled={!roles.length} onChange={(e) => { set("rol")(e.target.value); setErr((x) => ({ ...x, alcance: "" })); }}>
-              {roles.length ? roles.map((r) => <option key={r.id} value={r.id}>{r.nombre}</option>) : <option value="">No hay roles disponibles</option>}
-            </select>
+            <Selector id="cuFRol" etiqueta="Rol" className={"input" + (err.rol ? " err" : "")} invalido={!!err.rol} valor={f.rol} disabled={!roles.length} onCambio={(v) => { set("rol")(v); setErr((x) => ({ ...x, alcance: "" })); }} placeholder="Elige el rol" opciones={roles.length ? roles.map((r) => ({ valor: r.id, texto: r.nombre })) : [{ valor: "", texto: "No hay roles disponibles" }]} />
           </Fila>
         </div>
         <div className="fr">

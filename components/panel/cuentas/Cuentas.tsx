@@ -7,6 +7,7 @@ import { Buscador, Chips, EstadoVacio, MenuFiltros, Orden, Pestanas } from "@/co
 import { ClaveUnaVez } from "@/components/ui/Campos";
 import { Kpis, type DefKpi } from "@/components/ui/Kpis";
 import { Lista } from "@/components/ui/Lista";
+import { Selector } from "@/components/ui/Selector";
 import { useToast } from "@/components/ui/Toast";
 import type { CuentaPortal, RolPortal, SolicitudClaveAdm } from "@/lib/datos/contratos/modulos";
 import { hhmm } from "@/lib/datos/reglas/fechas";
@@ -88,10 +89,7 @@ export function Cuentas({ cuentas, roles, solicitudes, inicial }: Props) {
   const sel = (id: string, etiqueta: string, valor: string, todos: string, opciones: [string, string][], onCambio: (v: string) => void) => (
     <>
       <label className="ms-fl" htmlFor={id}>{etiqueta}</label>
-      <select id={id} className={valor ? "on" : undefined} value={valor} onChange={(e) => onCambio(e.target.value)}>
-        <option value="">{todos}</option>
-        {opciones.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-      </select>
+      <Selector id={id} etiqueta={etiqueta} className={valor ? "on" : undefined} valor={valor} onCambio={onCambio} placeholder={todos} opciones={[{ valor: "", texto: todos }, ...opciones.map(([v, l]) => ({ valor: v, texto: l }))]} />
     </>
   );
   const clisCta = [...new Set(cuentas.map((u) => u.clienteId))].sort((x, y) => cmp(nombreCli(x), nombreCli(y)));

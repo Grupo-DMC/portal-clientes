@@ -5,6 +5,7 @@ import { Buscador, Chips, EstadoVacio, MenuFiltros, Orden } from "@/components/u
 import { IcDescargar } from "@/components/ui/Iconos";
 import { Kpis, type DefKpi } from "@/components/ui/Kpis";
 import { Paginacion, paginar } from "@/components/ui/Paginacion";
+import { Selector } from "@/components/ui/Selector";
 import { useToast } from "@/components/ui/Toast";
 import type { SucursalAdm } from "@/lib/datos/contratos/modulos";
 import { claveMall, normalizar, plural } from "@/lib/datos/reglas/texto";
@@ -86,10 +87,7 @@ export function Sucursales({ mallInicial }: { mallInicial: string | null }) {
   const sel = (id: string, etiqueta: string, valor: string, todos: string, opciones: [string, string][], onCambio: (v: string) => void) => (
     <>
       <label className="ms-fl" htmlFor={id}>{etiqueta}</label>
-      <select id={id} className={valor ? "on" : undefined} value={valor} onChange={(e) => onCambio(e.target.value)}>
-        <option value="">{todos}</option>
-        {opciones.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-      </select>
+      <Selector id={id} etiqueta={etiqueta} className={valor ? "on" : undefined} valor={valor} onCambio={onCambio} placeholder={todos} opciones={[{ valor: "", texto: todos }, ...opciones.map(([v, l]) => ({ valor: v, texto: l }))]} />
     </>
   );
 

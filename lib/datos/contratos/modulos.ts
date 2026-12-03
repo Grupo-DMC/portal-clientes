@@ -72,6 +72,8 @@ export interface Firma {
   cargo: string;
   /** Enmascarado (16.842.***-1) salvo con «Mostrar RUT completos». */
   rut: string;
+  /** Hay imagen de la firma para mostrar. En actas antiguas solo quedaron los datos de quien firmó. */
+  imagen: boolean;
 }
 export interface Visita {
   folio: string;
@@ -379,7 +381,7 @@ export interface SesionAbierta {
 }
 
 // ── Auditoría ───────────────────────────────────────────────────────────────
-export type AccionAuditada = "VISTA_CLIENTE_ENTRAR" | "VISTA_CLIENTE_SALIR" | "RUT_COMPLETO_MOSTRAR" | "DEMO_REINICIAR" | "LOGIN" | "LOGOUT";
+export type AccionAuditada = "VISTA_CLIENTE_ENTRAR" | "VISTA_CLIENTE_SALIR" | "VISTA_CLIENTE_PIDE_FECHA" | "RUT_COMPLETO_MOSTRAR" | "DEMO_REINICIAR" | "LOGIN" | "LOGOUT";
 export interface EventoAuditoria {
   fecha: FechaHora;
   cuentaId: string;

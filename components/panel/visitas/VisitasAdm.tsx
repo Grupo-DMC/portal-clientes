@@ -7,11 +7,13 @@ import { SelectorFechas, textoRango, type Atajo } from "@/components/ui/Fechas";
 import { IcAbajo, IcCalendario, IcDer, IcDescargar, IcFiltros, IcQuitar } from "@/components/ui/Iconos";
 import { useMedia } from "@/components/ui/Menus";
 import { paginar, Paginacion } from "@/components/ui/Paginacion";
+import { Selector, SelectorMultiple } from "@/components/ui/Selector";
 import { useToast } from "@/components/ui/Toast";
 import type { Visita } from "@/lib/datos/contratos/modulos";
 import { aFecha, DIA_MS, deTexto, dmy, hhmm } from "@/lib/datos/reglas/fechas";
 import { rutEnmascarado } from "@/lib/datos/reglas/rut";
 import { credencialesOcultas, iniciales, normalizar, plural } from "@/lib/datos/reglas/texto";
+import { comunasVigentes, enZonas, opcionesComuna, opcionesRegion } from "@/lib/datos/reglas/zonas";
 import { cmp, descargarCsv, useAdmin } from "../comun";
 import { AV_EST, llegada, Pill, tituloDia } from "./comun";
 import { bajarArchivo } from "./descargar";
@@ -23,8 +25,8 @@ import { PanelVisita } from "./PanelVisita";
 // búsqueda, filtros y paginación se aplican aquí. Entradas por URL: ?folio= (o
 // ?id=) abre una visita; ?sucursal= y ?mall= dejan la lista filtrada.
 
-interface Filtros { reg: string; mall: string; cli: string; tec: string; desde: string; hasta: string; suc: string }
-const F0: Filtros = { reg: "", mall: "", cli: "", tec: "", desde: "", hasta: "", suc: "" };
+interface Filtros { reg: string[]; com: string[]; mall: string; cli: string; tec: string; desde: string; hasta: string; suc: string }
+const F0: Filtros = { reg: [], com: [], mall: "", cli: "", tec: "", desde: "", hasta: "", suc: "" };
 interface Estado { tab: string; q: string; f: Filtros; pagina: number; por: number }
 const E0: Estado = { tab: "", q: "", f: F0, pagina: 1, por: 50 };
 /** Los filtros se conservan al ir y volver, como en el prototipo. */
@@ -96,7 +98,7 @@ export function VisitasAdm({ visitas }: { visitas: Visita[] }) {
     const r = a.suc(id)?.region ?? "";
     return r === "—" ? "" : r;
   };
-  const regiones = [...new Set(sucursales.map((s) => region(s.id)).filter(Boolean))].sort(cmp);
+  const regiones = opcionesRegion(sucursales);
   const mallsF = malls.filter((m) => m.sucursales.length).sort((x, y) => cmp(x.nombre, y.nombre));
   const clientes = [...new Set(todas.map((v) => v.clienteId))].map((id) => ({ id, nombre: a.cli(id)?.nombre ?? "Cliente" })).sort((x, y) => cmp(x.nombre, y.nombre));
   const tecnicos = useMemo(() => {
@@ -112,7 +114,7 @@ export function VisitasAdm({ visitas }: { visitas: Visita[] }) {
   const base = todas.filter((v) => {
     const s = a.suc(v.sucursalId);
     return (
-      (!f.reg || region(v.sucursalId) === f.reg) &&
+      enZonas(s, f.reg, f.com) &&
       (!f.mall || s?.mallId === f.mall) &&
       (!f.cli || v.clienteId === f.cli) &&
       (!f.suc || v.sucursalId === f.suc) &&
@@ -139,14 +141,18 @@ export function VisitasAdm({ visitas }: { visitas: Visita[] }) {
 
   // ── Chips ──
   const rango = (x: Filtros) => (x.desde ? textoRango(deTexto(x.desde), deTexto(x.hasta || x.desde)) : null);
-  const chips: [keyof Filtros | "fecha", string][] = [];
-  if (f.reg) chips.push(["reg", f.reg]);
-  if (f.mall) chips.push(["mall", "Mall: " + (a.mall(f.mall)?.nombre ?? "")]);
-  if (f.cli) chips.push(["cli", a.cli(f.cli)?.nombre ?? "Cliente"]);
-  if (f.suc) chips.push(["suc", "Sucursal: " + (a.suc(f.suc)?.nombre ?? "")]);
-  if (f.tec) chips.push(["tec", tecnicos.find(([id]) => id === f.tec)?.[1] ?? "Técnico"]);
-  if (f.desde) chips.push(["fecha", rango(f)!]);
-  const quitar = (k: keyof Filtros | "fecha") => filtrar(k === "fecha" ? { ...f, desde: "", hasta: "" } : { ...f, [k]: "" });
+  // Al cambiar las regiones salen las comunas que ya no les pertenecen.
+  const conRegiones = (x: Filtros, reg: string[]): Filtros => ({ ...x, reg, com: comunasVigentes(sucursales, reg, x.com) });
+  // Un chip por región y comuna; `sin` son los filtros que quedan al quitarlo.
+  const chips: { clave: string; texto: string; sin: Filtros }[] = [];
+  for (const r of f.reg) chips.push({ clave: "reg:" + r, texto: r, sin: conRegiones(f, f.reg.filter((x) => x !== r)) });
+  for (const c of f.com) chips.push({ clave: "com:" + c, texto: c, sin: { ...f, com: f.com.filter((x) => x !== c) } });
+  if (f.mall) chips.push({ clave: "mall", texto: "Mall: " + (a.mall(f.mall)?.nombre ?? ""), sin: { ...f, mall: "" } });
+  if (f.cli) chips.push({ clave: "cli", texto: a.cli(f.cli)?.nombre ?? "Cliente", sin: { ...f, cli: "" } });
+  if (f.suc) chips.push({ clave: "suc", texto: "Sucursal: " + (a.suc(f.suc)?.nombre ?? ""), sin: { ...f, suc: "" } });
+  if (f.tec) chips.push({ clave: "tec", texto: tecnicos.find(([id]) => id === f.tec)?.[1] ?? "Técnico", sin: { ...f, tec: "" } });
+  if (f.desde) chips.push({ clave: "fecha", texto: rango(f)!, sin: { ...f, desde: "", hasta: "" } });
+  const nFiltros = [f.reg.length, f.com.length, f.mall, f.cli, f.suc, f.tec, f.desde].filter(Boolean).length;
 
   // ── Fechas ──
   const atajos: Atajo[] = [
@@ -296,13 +302,10 @@ export function VisitasAdm({ visitas }: { visitas: Visita[] }) {
       </div>
     ));
 
-  const selector = (id: string, etiqueta: string, k: "reg" | "mall" | "cli" | "tec", todos: string, opciones: [string, string][]) => (
+  const selector = (id: string, etiqueta: string, k: "mall" | "cli" | "tec", todos: string, opciones: [string, string][]) => (
     <div className="fr">
       <label htmlFor={id}>{etiqueta}</label>
-      <select id={id} className="input" value={borrador[k]} onChange={(ev) => setBorrador({ ...borrador, [k]: ev.target.value })}>
-        <option value="">{todos}</option>
-        {opciones.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-      </select>
+      <Selector id={id} className={"input" + (borrador[k] ? " on" : "")} valor={borrador[k]} onCambio={(v) => setBorrador({ ...borrador, [k]: v })} opciones={[["", todos], ...opciones].map(([valor, texto]) => ({ valor, texto }))} />
     </div>
   );
   const aplicar = () => filtrar({ ...borrador, suc: f.suc });
@@ -349,23 +352,21 @@ export function VisitasAdm({ visitas }: { visitas: Visita[] }) {
             >
               <IcFiltros />
               Filtros
-              {chips.length > 0 && <span className="ms-fn">{chips.length}</span>}
+              {nFiltros > 0 && <span className="ms-fn">{nFiltros}</span>}
             </button>
           </div>
         </div>
         {panelF && (
-          <div
-            className="av-fp"
-            id="avFP"
-            onKeyDown={(ev) => {
-              if (ev.key === "Enter" && (ev.target as HTMLElement).matches("select")) {
-                ev.preventDefault();
-                aplicar();
-              }
-            }}
-          >
+          <div className="av-fp" id="avFP">
             <div className="av-fg">
-              {selector("avFReg", "Zona", "reg", "Todas las zonas", regiones.map((r) => [r, r]))}
+              <div className="fr">
+                <label htmlFor="avFReg">Región</label>
+                <SelectorMultiple id="avFReg" className="input" valores={borrador.reg} onCambio={(reg) => setBorrador(conRegiones(borrador, reg))} opciones={regiones} placeholder="Todas las regiones" unidad={["región", "regiones"]} />
+              </div>
+              <div className="fr">
+                <label htmlFor="avFCom">Comuna</label>
+                <SelectorMultiple id="avFCom" className="input" valores={borrador.com} onCambio={(com) => setBorrador({ ...borrador, com })} opciones={opcionesComuna(sucursales, borrador.reg)} placeholder="Todas las comunas" unidad={["comuna", "comunas"]} />
+              </div>
               {selector("avFMall", "Mall", "mall", "Todos los malls", mallsF.map((m) => [m.id, m.nombre]))}
               {selector("avFCli", "Cliente", "cli", "Todos los clientes", clientes.map((c) => [c.id, c.nombre]))}
               {selector("avFTec", "Técnico", "tec", "Todos los técnicos", tecnicos)}
@@ -396,9 +397,9 @@ export function VisitasAdm({ visitas }: { visitas: Visita[] }) {
         )}
         {chips.length > 0 && (
           <div className="ms-chips" id="avChips">
-            {chips.map(([k, l]) => (
-              <button key={k} type="button" className="ms-chip" aria-label={`Quitar filtro ${l}`} onClick={() => quitar(k)}>
-                {l}
+            {chips.map((c) => (
+              <button key={c.clave} type="button" className="ms-chip" aria-label={`Quitar filtro ${c.texto}`} onClick={() => filtrar(c.sin)}>
+                {c.texto}
                 <IcQuitar />
               </button>
             ))}

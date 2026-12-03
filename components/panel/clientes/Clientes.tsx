@@ -6,6 +6,7 @@ import { IcDescargar } from "@/components/ui/Iconos";
 import { Kpis, type DefKpi } from "@/components/ui/Kpis";
 import { Lista } from "@/components/ui/Lista";
 import { Paginacion, paginar } from "@/components/ui/Paginacion";
+import { Selector } from "@/components/ui/Selector";
 import { useToast } from "@/components/ui/Toast";
 import type { ClienteAdm } from "@/lib/datos/contratos/modulos";
 import { dmy } from "@/lib/datos/reglas/fechas";
@@ -115,9 +116,7 @@ export function Clientes() {
             <div className="ms-fl">Estado</div>
             <Segmentado opciones={[["", "Todos"], ["activo", "Activos"], ["inactivo", "Inactivos"]]} valor={f.est} onCambio={(v) => cambia({ est: v })} etiqueta="Estado" />
             <label className="ms-fl" htmlFor="clTam">Cantidad de sucursales</label>
-            <select id="clTam" className={f.tam ? "on" : undefined} value={f.tam} onChange={(e) => cambia({ tam: e.target.value })}>
-              {TAM.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-            </select>
+            <Selector id="clTam" etiqueta="Cantidad de sucursales" className={f.tam ? "on" : undefined} valor={f.tam} onCambio={(v) => cambia({ tam: v })} opciones={TAM.map(([v, l]) => ({ valor: v, texto: l }))} />
           </MenuFiltros>
           <Orden valor={f.orden} onCambio={(v) => cambia({ orden: v })} opciones={ORDEN} />
         </div>

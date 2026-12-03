@@ -26,10 +26,11 @@ type Cambio<T> = (r: T, ctx: Ctx) => LineaCambio | Promise<LineaCambio>;
 
 const ERROR_INESPERADO = "No pudimos completar la acción. Inténtalo de nuevo en un momento.";
 
-async function accion<T>(permiso: Permiso | null, fn: (ctx: Ctx) => Promise<Resultado<T>>, cambio?: Cambio<T>): Promise<Resultado<T>> {
+/** `enVistaCliente`: la única excepción a la solo lectura de la vista cliente; la acción debe dejar su propio rastro. */
+async function accion<T>(permiso: Permiso | null, fn: (ctx: Ctx) => Promise<Resultado<T>>, cambio?: Cambio<T>, { enVistaCliente = false } = {}): Promise<Resultado<T>> {
   let ctx: Ctx | null = null;
   try {
-    ctx = await exigirContexto({ tipo: "cliente", escritura: true, ...(permiso ? { permiso } : {}) });
+    ctx = await exigirContexto({ tipo: "cliente", escritura: !enVistaCliente, ...(permiso ? { permiso } : {}) });
     const r = await fn(ctx);
     if (r.ok) {
       // «Mis cambios» no debe tumbar la acción que ya se hizo.
@@ -138,10 +139,17 @@ export async function pedirOtraFecha(id: string, x: { fecha: string; motivo: str
   return accion("vis", async (ctx) => {
     const motivo = txt(x.motivo, 200);
     if (motivo.length < 3) return { ok: false, error: "Cuéntanos el motivo.", campos: { motivo: "Cuéntanos el motivo." } };
+    // La fecha es obligatoria: la base la exige (ck_portal_trabajo_repr, migración 008).
     const fecha = /^\d{4}-\d{2}-\d{2}$/.test(String(x.fecha ?? "")) ? String(x.fecha) : "";
+    if (!fecha) return { ok: false, error: "Elige la fecha que prefieres.", campos: { fecha: "Elige la fecha que prefieres." } };
     t = await trabajoDe(ctx, String(id));
-    return getRepos().trabajos.pedirOtraFecha(ctx, String(id), { fecha, motivo });
-  }, () => [t?.titulo ? `pediste otra fecha para <b>${esc(t.titulo)}</b>` : "pediste otra fecha para un trabajo", `/portal/trabajos-planificados?id=${q(String(id))}`]);
+    const r = await getRepos().trabajos.pedirOtraFecha(ctx, String(id), { fecha, motivo });
+    if (r.ok && ctx.vistaCliente) {
+      await getRepos().auditoria.registrar({ cuentaId: ctx.cuentaId, accion: "VISTA_CLIENTE_PIDE_FECHA", entidad: "trabajo", entidadId: String(id), detalle: `Pidió otra fecha (${fecha}) en nombre del cliente ${ctx.clienteId}: ${motivo}` })
+        .catch((err) => log.warn("accion.portal.auditoria", { usuarioId: ctx.cuentaId, err }));
+    }
+    return r;
+  }, () => [t?.titulo ? `pediste otra fecha para <b>${esc(t.titulo)}</b>` : "pediste otra fecha para un trabajo", `/portal/trabajos-planificados?id=${q(String(id))}`], { enVistaCliente: true });
 }
 
 // ── Cotizaciones y despachos ────────────────────────────────────────────────

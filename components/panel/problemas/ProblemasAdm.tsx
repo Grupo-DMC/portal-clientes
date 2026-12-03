@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { useEntradaUrl } from "@/components/portal/useEntradaUrl";
 import { Buscador, Chips, MenuFiltros } from "@/components/ui/Barra";
 import { IcDescargar } from "@/components/ui/Iconos";
+import { Selector } from "@/components/ui/Selector";
 import { useToast } from "@/components/ui/Toast";
 import type { Problema } from "@/lib/datos/contratos/modulos";
 import { deTexto, dmy } from "@/lib/datos/reglas/fechas";
@@ -265,19 +266,11 @@ export function ProblemasAdm({ problemas, tipos }: { problemas: Problema[]; tipo
         <span className="ms-count">{items.length} {plural(items.length, "problema", "problemas")} en {tiendas.length} {plural(tiendas.length, "tienda", "tiendas")}</span>
         <MenuFiltros cantidad={[f.est, f.tipo, f.cli].filter(Boolean).length} etiqueta="Filtros de problemas" onLimpiar={() => cambiar({ est: "", tipo: "", cli: "" })}>
           <label className="ms-fl" htmlFor="pbEst">Estado</label>
-          <select id="pbEst" className={f.est ? "on" : undefined} value={f.est} onChange={(e) => cambiar({ est: e.target.value, ...(e.target.value === "resuelto" ? { tramo: -1 } : {}) })}>
-            {ESTADO_FILTRO.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
-          </select>
+          <Selector id="pbEst" etiqueta="Estado" className={f.est ? "on" : undefined} valor={f.est} onCambio={(v) => cambiar({ est: v, ...(v === "resuelto" ? { tramo: -1 } : {}) })} opciones={ESTADO_FILTRO.map(([k, l]) => ({ valor: k, texto: l }))} />
           <label className="ms-fl" htmlFor="pbTipo">Tipo</label>
-          <select id="pbTipo" className={f.tipo ? "on" : undefined} value={f.tipo} onChange={(e) => cambiar({ tipo: e.target.value })}>
-            <option value="">Todos los tipos</option>
-            {tiposFiltro.map((t) => <option key={t}>{t}</option>)}
-          </select>
+          <Selector id="pbTipo" etiqueta="Tipo" className={f.tipo ? "on" : undefined} valor={f.tipo} onCambio={(v) => cambiar({ tipo: v })} placeholder="Todos los tipos" opciones={[{ valor: "", texto: "Todos los tipos" }, ...tiposFiltro.map((t) => ({ valor: t, texto: t }))]} />
           <label className="ms-fl" htmlFor="pbCli">Cliente</label>
-          <select id="pbCli" className={f.cli ? "on" : undefined} value={f.cli} onChange={(e) => cambiar({ cli: e.target.value })}>
-            <option value="">Todos los clientes</option>
-            {clientes.map((c) => <option key={c.id} value={c.id}>{c.nombre}</option>)}
-          </select>
+          <Selector id="pbCli" etiqueta="Cliente" className={f.cli ? "on" : undefined} valor={f.cli} onCambio={(v) => cambiar({ cli: v })} placeholder="Todos los clientes" opciones={[{ valor: "", texto: "Todos los clientes" }, ...clientes.map((c) => ({ valor: c.id, texto: c.nombre }))]} />
         </MenuFiltros>
       </section>
 

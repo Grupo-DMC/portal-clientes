@@ -9,6 +9,7 @@ import { IcCheck, IcQuitar } from "@/components/ui/Iconos";
 import { Kpis, type DefKpi } from "@/components/ui/Kpis";
 import { Lista } from "@/components/ui/Lista";
 import { PanelLateral } from "@/components/ui/PanelLateral";
+import { Selector } from "@/components/ui/Selector";
 import { useToast } from "@/components/ui/Toast";
 import type { Permiso } from "@/lib/datos/contratos/comun";
 import type { CuentaPortal, RolPortal } from "@/lib/datos/contratos/modulos";
@@ -510,10 +511,7 @@ function PanelCuenta({ u, setPanel, roles, tiendas, ve, veTienda, cuandoTxt, yoI
             {alc === "una" ? (
               <div className="fr" style={{ marginTop: 10 }}>
                 <label htmlFor="crAlcUna">Tienda</label>
-                <select className="input" id="crAlcUna" value={alcV[0] ?? ""} onChange={(e) => setAlcV(e.target.value ? [e.target.value] : [])} aria-describedby="crgeneralMsg">
-                  <option value="">Elige la tienda</option>
-                  {tiendas.filter((s) => s.activa).map((s) => <option key={s.id} value={s.id}>{s.nombre}</option>)}
-                </select>
+                <Selector className="input" id="crAlcUna" etiqueta="Tienda" valor={alcV[0] ?? ""} onCambio={(v) => setAlcV(v ? [v] : [])} describedBy="crgeneralMsg" placeholder="Elige la tienda" opciones={[{ valor: "", texto: "Elige la tienda" }, ...tiendas.filter((s) => s.activa).map((s) => ({ valor: s.id, texto: s.nombre }))]} />
               </div>
             ) : (
               <>
@@ -734,10 +732,7 @@ function NuevaCuenta({ rolInicial, tiendaInicial, setPanel, roles, tiendas, clie
         {alc === "una" ? (
           <div className="fr">
             <label htmlFor="crNSuc">Tienda</label>
-            <select className={"input" + (err.tienda ? " err" : "")} id="crNSuc" value={tienda} onChange={(e) => elegirTienda(e.target.value)} aria-describedby="crNtiendaMsg">
-              <option value="">Elige la tienda</option>
-              {activas.map((s) => <option key={s.id} value={s.id}>{s.nombre}</option>)}
-            </select>
+            <Selector className={"input" + (err.tienda ? " err" : "")} id="crNSuc" etiqueta="Tienda" invalido={!!err.tienda} valor={tienda} onCambio={elegirTienda} describedBy="crNtiendaMsg" placeholder="Elige la tienda" opciones={[{ valor: "", texto: "Elige la tienda" }, ...activas.map((s) => ({ valor: s.id, texto: s.nombre }))]} />
             {msg("tienda")}
           </div>
         ) : alc === "todo" ? (

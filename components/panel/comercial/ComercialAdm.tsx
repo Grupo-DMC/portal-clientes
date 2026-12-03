@@ -13,6 +13,7 @@ import { useHoy } from "@/components/ui/Fechas";
 import { IcDer } from "@/components/ui/Iconos";
 import { Kpis, type DefKpi } from "@/components/ui/Kpis";
 import { PanelLateral } from "@/components/ui/PanelLateral";
+import { Selector } from "@/components/ui/Selector";
 import { useToast } from "@/components/ui/Toast";
 import type { CatalogoComercial, Cotizacion, Despacho, Trabajo } from "@/lib/datos/contratos/modulos";
 import type { Resultado } from "@/lib/datos/contratos/comun";
@@ -283,7 +284,6 @@ export function ComercialAdm({ cotizaciones, despachos, trabajos, tiendas, clien
 
   const sinDatos = tab === "cot" ? !cotizaciones.length : !despachos.length;
   const placeholder = tab === "cot" ? "Buscar folio, trabajo, cliente o tienda" : "Buscar guía, folio, cliente o tienda";
-  const flecha = <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>;
 
   return (
     <main className="pc-main">
@@ -323,21 +323,9 @@ export function ComercialAdm({ cotizaciones, despachos, trabajos, tiendas, clien
             ))}
           </div>
           <div className="tw-fil aq-fil">
-            <label className="ms-sel">
-              <select value={cli} onChange={(e) => setCli(e.target.value)} aria-label="Cliente" className={cli ? "on" : undefined} disabled={!nombresCli.length}>
-                <option value="">Todos los clientes</option>
-                {nombresCli.map(([id, n]) => <option key={id} value={id}>{n}</option>)}
-              </select>
-              {flecha}
-            </label>
+            <Selector valor={cli} onCambio={setCli} etiqueta="Cliente" className={cli ? "bar on" : "bar"} disabled={!nombresCli.length} placeholder="Todos los clientes" opciones={[{ valor: "", texto: "Todos los clientes" }, ...nombresCli.map(([id, n]) => ({ valor: id, texto: n }))]} />
             {tab === "cot" && (
-              <label className="ms-sel">
-                <select value={ej} onChange={(e) => setEj(e.target.value)} aria-label="Ejecutivo" className={ej ? "on" : undefined} disabled={!ejecutivos.length}>
-                  <option value="">Todos los ejecutivos</option>
-                  {ejecutivos.map((n) => <option key={n} value={n}>{n}</option>)}
-                </select>
-                {flecha}
-              </label>
+              <Selector valor={ej} onCambio={setEj} etiqueta="Ejecutivo" className={ej ? "bar on" : "bar"} disabled={!ejecutivos.length} placeholder="Todos los ejecutivos" opciones={[{ valor: "", texto: "Todos los ejecutivos" }, ...ejecutivos.map((n) => ({ valor: n, texto: n }))]} />
             )}
             <label className="ms-search">
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>

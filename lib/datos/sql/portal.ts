@@ -152,7 +152,7 @@ interface FilaVisita {
   motivo: string; tec_id: string; tec: string; ay_id: string | null; ay: string | null;
   fotos: number; videos: number; observaciones: string | null; solicitado: string | null;
   r_nombre: string | null; r_cargo: string | null;
-  f_nombre: string | null; f_rut: string | null;
+  f_nombre: string | null; f_rut: string | null; f_imagen: number | null;
 }
 
 /**
@@ -183,10 +183,11 @@ const SELECT_VISITA = `SELECT v.id, v.folio, v.sucursal_id, v.cliente_id, ${F("v
        CASE WHEN e.visita_id IS NULL THEN 0 ELSE 1 END AS tiene_acta,
        cm.nombre AS motivo, t.id AS tec_id, t.nombre_completo AS tec, ta.id AS ay_id, ta.nombre_completo AS ay,
        (SELECT COUNT(*) FROM tecnico.visita_foto f WHERE f.visita_id = v.id AND f.activo = 1 AND f.interno = 0 AND f.contenido IS NOT NULL) AS fotos,
-       (SELECT COUNT(*) FROM tecnico.visita_video vv WHERE vv.visita_id = v.id AND vv.activo = 1 AND vv.interno = 0 AND vv.subida_completa = 1) AS videos,
+       (SELECT COUNT(*) FROM tecnico.visita_video vv WHERE vv.visita_id = v.id AND vv.activo = 1 AND vv.interno = 0 AND vv.subida_completa = 1 AND vv.contenido IS NOT NULL) AS videos,
        e.observaciones, v.trabajo_solicitado AS solicitado, e.responsable_nombre AS r_nombre, e.responsable_cargo AS r_cargo,
        (SELECT TOP 1 fi.nombre FROM tecnico.visita_firma fi WHERE fi.visita_id = v.id AND fi.rol = 'TIENDA' ORDER BY fi.firmado_en DESC) AS f_nombre,
-       (SELECT TOP 1 fi.rut FROM tecnico.visita_firma fi WHERE fi.visita_id = v.id AND fi.rol = 'TIENDA' ORDER BY fi.firmado_en DESC) AS f_rut
+       (SELECT TOP 1 fi.rut FROM tecnico.visita_firma fi WHERE fi.visita_id = v.id AND fi.rol = 'TIENDA' ORDER BY fi.firmado_en DESC) AS f_rut,
+       (SELECT TOP 1 CASE WHEN DATALENGTH(fi.contenido) > 0 THEN 1 ELSE 0 END FROM tecnico.visita_firma fi WHERE fi.visita_id = v.id AND fi.rol = 'TIENDA' ORDER BY fi.firmado_en DESC) AS f_imagen
   FROM tecnico.visita v
   JOIN tecnico.tecnico t ON t.id = v.tecnico_id
   LEFT JOIN tecnico.tecnico ta ON ta.id = v.tecnico_ayudante_id
@@ -210,7 +211,7 @@ function aVisita(ctx: Contexto, f: FilaVisita, trabajos: string[], problemas: { 
     ayudante: f.ay_id ? { id: sid(f.ay_id), nombre: f.ay ?? "" } : null,
     trabajos,
     problemas,
-    firma: f.f_nombre ? { nombre: f.f_nombre, cargo: f.r_cargo ?? "", rut: rutParaMostrar({ completo: rut || null, enmascarado: rutEnmascarado(rut) }, ctx.rutCompleto) } : null,
+    firma: f.f_nombre ? { nombre: f.f_nombre, cargo: f.r_cargo ?? "", rut: rutParaMostrar({ completo: rut || null, enmascarado: rutEnmascarado(rut) }, ctx.rutCompleto), imagen: num(f.f_imagen ?? 0) === 1 } : null,
     fotos: num(f.fotos),
     videos: num(f.videos),
     notas: credencialesOcultas(f.observaciones ?? ""),
@@ -326,7 +327,7 @@ async function leerEvidencia(ctx: Contexto, visitaId: string): Promise<Evidencia
     consultar<{ id: string; etiqueta: string | null; duracion_seg: number | null }>(
       ambitoCliente(cli),
       `SELECT vv.id, vv.etiqueta, vv.duracion_seg FROM tecnico.visita_video vv JOIN tecnico.visita v ON v.id = vv.visita_id
-        WHERE v.cliente_id = @cliente AND v.id = @visita AND v.activo = 1 AND vv.activo = 1 AND vv.interno = 0 AND vv.subida_completa = 1
+        WHERE v.cliente_id = @cliente AND v.id = @visita AND v.activo = 1 AND vv.activo = 1 AND vv.interno = 0 AND vv.subida_completa = 1 AND vv.contenido IS NOT NULL
         ORDER BY vv.orden, vv.id`,
       params
     ),
@@ -368,8 +369,10 @@ const cuentaNum = (ctx: Contexto): number | null => idNum(ctx.cuentaId.replace(/
 async function accionTrabajo(ctx: Contexto, id: string, cambio: "conf" | "repr", pedido?: { fecha: string; motivo: string }) {
   const cli = clienteDe(ctx);
   const visita = idNum(id);
-  const cuenta = cuentaNum(ctx);
-  if (!cli || !visita || !cuenta) return fallo("No encontramos ese trabajo.");
+  // En la vista cliente actúa alguien de DMC: no es una cuenta del cliente, así que *_por queda NULL y el actor lo dice.
+  const dmc = ctx.vistaCliente;
+  const cuenta = dmc ? null : cuentaNum(ctx);
+  if (!cli || !visita || (!dmc && !cuenta)) return fallo("No encontramos ese trabajo.");
   const [t] = await leerTrabajos(ctx, undefined, visita);
   // Una visita de otro cliente o fuera del alcance de la cuenta no aparece: responde como si no existiera.
   if (!t || !enAlcance(ctx, t.sucursalId)) return fallo("No encontramos ese trabajo.");
@@ -406,8 +409,8 @@ async function accionTrabajo(ctx: Contexto, id: string, cambio: "conf" | "repr",
       [
         ["visita", sql.BigInt, visita], ["cliente", sql.BigInt, cli],
         ["tipo", sql.VarChar(14), cambio === "conf" ? "CONFIRMADO" : "PIDE_FECHA"],
-        ["texto", sql.NVarChar(300), cambio === "conf" ? "El cliente confirmó la fecha." : `El cliente pide otra fecha: ${pedido?.motivo ?? ""}`.slice(0, 300)],
-        ["actor", sql.NVarChar(120), ctx.nombre],
+        ["texto", sql.NVarChar(300), cambio === "conf" ? "El cliente confirmó la fecha." : `${dmc ? "DMC pide otra fecha en nombre del cliente" : "El cliente pide otra fecha"}: ${pedido?.motivo ?? ""}`.slice(0, 300)],
+        ["actor", sql.NVarChar(120), dmc ? `${ctx.nombre} (DMC)`.slice(0, 120) : ctx.nombre],
       ]
     );
     if (cambio === "repr") {
@@ -416,8 +419,8 @@ async function accionTrabajo(ctx: Contexto, id: string, cambio: "conf" | "repr",
         `INSERT INTO portal.notificacion (cliente_id, destino, evento, actor_nombre, html, sub, enlace)
          VALUES (@cliente, 'ADMIN', 'repr', @actor, @html, @sub, CONCAT('/panel/trabajos-planificados?id=', @visita))`,
         [
-          ["cliente", sql.BigInt, cli], ["visita", sql.BigInt, visita], ["actor", sql.NVarChar(120), ctx.nombre],
-          ["html", sql.NVarChar(1000), `<b>${t.referencia.replace(/[<>&]/g, "")}</b>: un cliente pide otra fecha`],
+          ["cliente", sql.BigInt, cli], ["visita", sql.BigInt, visita], ["actor", sql.NVarChar(120), dmc ? `${ctx.nombre} (DMC)`.slice(0, 120) : ctx.nombre],
+          ["html", sql.NVarChar(1000), `<b>${t.referencia.replace(/[<>&]/g, "")}</b>: ${dmc ? "se pidió otra fecha desde la vista cliente" : "un cliente pide otra fecha"}`],
           ["sub", sql.NVarChar(300), (pedido?.motivo ?? "").slice(0, 300)],
         ]
       );

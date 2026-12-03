@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState, useTransition } from "react";
 import { verRutFirma } from "@/app/actions/panel/visitas";
 import { IcDescargar } from "@/components/ui/Iconos";
+import { FirmaVisita, SIN_IMAGEN_FIRMA } from "@/components/ui/MediosVisita";
 import { PanelLateral } from "@/components/ui/PanelLateral";
 import { useToast } from "@/components/ui/Toast";
 import type { Visita } from "@/lib/datos/contratos/modulos";
@@ -10,6 +11,7 @@ import { plural } from "@/lib/datos/reglas/texto";
 import { useAccion, useAdmin } from "../comun";
 import { llegada, Pill } from "./comun";
 import { bajarArchivo } from "./descargar";
+import { EvidenciaPanel } from "./EvidenciaPanel";
 
 // Panel de una visita en la administración (prototipo: avSheet y avOpen). Solo
 // lectura: las visitas se agendan y cambian en el sistema de técnicos o en
@@ -23,18 +25,6 @@ const ICHK = (
     <path d="M20 6 9 17l-5-5" />
   </svg>
 );
-const ICAM = (
-  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-    <path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3z" />
-    <circle cx="12" cy="13" r="3" />
-  </svg>
-);
-const IVID = (
-  <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-    <path d="M8 5v14l11-7z" />
-  </svg>
-);
-
 interface Props {
   v: Visita;
   /** Folios sobre los que se navega con anterior y siguiente. */
@@ -88,7 +78,7 @@ export function PanelVisita({ v, lista, onIr, onCerrar }: Props) {
     const fn = (e: KeyboardEvent) => {
       if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
       const t = e.target as HTMLElement | null;
-      if (t?.matches?.("input,select,textarea") || document.querySelector(".ed-mo")) return;
+      if (t?.matches?.("input,select,textarea,video") || document.querySelector(".ed-mo")) return;
       const folio = e.key === "ArrowLeft" ? anterior : siguiente;
       if (folio) onIr(folio);
     };
@@ -96,8 +86,6 @@ export function PanelVisita({ v, lista, onIr, onCerrar }: Props) {
     return () => document.removeEventListener("keydown", fn);
   }, [anterior, siguiente, onIr]);
 
-  const tiles = Math.min(v.fotos, 4);
-  const resto = v.fotos - tiles;
   const enSitio = hecha ? (v.inicio && v.termino >= v.inicio ? `${v.termino - v.inicio} min` : "—") : v.estado === "en curso" ? "Ahora" : "—";
   const nota =
     v.estado === "cancelada" ? (
@@ -210,14 +198,19 @@ export function PanelVisita({ v, lista, onIr, onCerrar }: Props) {
             <h3><i>{++n}</i>Fotos y video<em>{v.fotos} {plural(v.fotos, "foto", "fotos")} · {v.videos} {plural(v.videos, "video", "videos")}</em></h3>
             {v.fotos + v.videos > 0 ? (
               <>
-                <div className="vs-ph">
-                  {Array.from({ length: tiles }, (_, k) => (
-                    <button key={k} type="button" aria-label={`Descargar las fotos (foto ${k + 1})`} title="Descargar las fotos en un ZIP" onClick={() => bajarMedia("fotos")}>{ICAM}</button>
-                  ))}
-                  {resto > 0 && <button type="button" aria-label={`Descargar las fotos (${resto} más)`} title="Descargar las fotos en un ZIP" onClick={() => bajarMedia("fotos")}>+{resto}</button>}
-                  {v.videos > 0 && <button type="button" aria-label="Descargar los videos" title="Descargar los videos en un ZIP" onClick={() => bajarMedia("videos")}>{IVID}</button>}
+                <EvidenciaPanel key={v.folio} base={base} folio={v.folio} />
+                <div className="md-acc">
+                  {v.fotos > 0 && (
+                    <button type="button" className="btn-out sm" disabled={bajando} onClick={() => bajarMedia("fotos")}>
+                      Descargar todas las fotos
+                    </button>
+                  )}
+                  {v.videos > 0 && (
+                    <button type="button" className="btn-out sm" disabled={bajando} onClick={() => bajarMedia("videos")}>
+                      Descargar todos los videos
+                    </button>
+                  )}
                 </div>
-                <p className="ed-hint" style={{ marginTop: 6 }}>Toca un cuadro para descargar las fotos o los videos en un ZIP.</p>
               </>
             ) : (
               <span className="vs-none">Sin fotos ni videos.</span>
@@ -241,7 +234,8 @@ export function PanelVisita({ v, lista, onIr, onCerrar }: Props) {
                   <b>{v.firma.nombre}</b>
                   <span>{[v.firma.cargo, v.firma.rut ? `RUT ${completo ?? v.firma.rut}` : ""].filter(Boolean).join(" · ")}</span>
                 </div>
-                <span className="vs-sig">{ICHK}Firma registrada</span>
+                {v.firma.imagen && <span className="vs-sig">{ICHK}Firma registrada</span>}
+                {v.firma.imagen ? <FirmaVisita key={v.folio} base={base} nombre={v.firma.nombre} /> : <p className="md-sinfirma">{SIN_IMAGEN_FIRMA}</p>}
                 <small>Firmó en la sucursal el {dmy(f)}{v.termino ? ` a las ${hhmm(v.termino)}` : ""}.</small>
               </div>
             ) : (

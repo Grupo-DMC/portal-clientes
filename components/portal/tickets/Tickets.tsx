@@ -6,6 +6,7 @@ import { useHoy } from "@/components/ui/Fechas";
 import { Kpis, type DefKpi } from "@/components/ui/Kpis";
 import { Lista } from "@/components/ui/Lista";
 import { PanelLateral } from "@/components/ui/PanelLateral";
+import { Selector } from "@/components/ui/Selector";
 import { useToast } from "@/components/ui/Toast";
 import type { PrioridadTicket, Ticket } from "@/lib/datos/contratos/modulos";
 import { deTexto, MESES_L } from "@/lib/datos/reglas/fechas";
@@ -315,25 +316,16 @@ function ReporteRapido({ inicial, sucursales, contactos, onCerrar, onCreado }: {
           <div className="g2">
             <div className="fr">
               <label htmlFor="tkZona">Zona</label>
-              <select className="input" id="tkZona" value={zona} onChange={(e) => cambiarFiltro(e.target.value, mall)}>
-                <option value="">Todas las zonas</option>
-                {regiones.map((x) => <option key={x}>{x}</option>)}
-              </select>
+              <Selector className="input" id="tkZona" etiqueta="Zona" valor={zona} onCambio={(v) => cambiarFiltro(v, mall)} placeholder="Todas las zonas" opciones={[{ valor: "", texto: "Todas las zonas" }, ...regiones.map((x) => ({ valor: x, texto: x }))]} />
             </div>
             <div className="fr">
               <label htmlFor="tkMall">Mall</label>
-              <select className="input" id="tkMall" value={mall} onChange={(e) => cambiarFiltro(zona, e.target.value)}>
-                <option value="">Todos los malls</option>
-                {malls.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
-              </select>
+              <Selector className="input" id="tkMall" etiqueta="Mall" valor={mall} onCambio={(v) => cambiarFiltro(zona, v)} placeholder="Todos los malls" opciones={[{ valor: "", texto: "Todos los malls" }, ...malls.map(([k, l]) => ({ valor: k, texto: l }))]} />
             </div>
           </div>
           <div className="fr">
             <label htmlFor="tkSuc">Tienda</label>
-            <select className={"input" + (err.sucursal ? " err" : "")} id="tkSuc" value={sucursal} onChange={(e) => elegirSucursal(e.target.value)} aria-describedby="tksucursalMsg">
-              <option value="">Elige una tienda ({opciones.length})</option>
-              {opciones.map((s) => <option key={s.id} value={s.id}>{s.nombre}</option>)}
-            </select>
+            <Selector className={"input" + (err.sucursal ? " err" : "")} id="tkSuc" etiqueta="Tienda" invalido={!!err.sucursal} valor={sucursal} onCambio={elegirSucursal} describedBy="tksucursalMsg" placeholder={`Elige una tienda (${opciones.length})`} opciones={[{ valor: "", texto: `Elige una tienda (${opciones.length})` }, ...opciones.map((s) => ({ valor: s.id, texto: s.nombre }))]} />
             {m("sucursal")}
           </div>
         </section>

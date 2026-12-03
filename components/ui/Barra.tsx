@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useId, useRef, useState } from "react";
-import { IcAbajo, IcBuscar, IcFiltros, IcQuitar } from "./Iconos";
+import { IcBuscar, IcFiltros, IcQuitar } from "./Iconos";
+import { Selector } from "./Selector";
 
 // Piezas de la barra de herramientas del prototipo (.ms-bar): buscador con el
 // atajo «/», menú «Filtros» con su contador, orden, chips de filtros activos,
@@ -113,18 +114,7 @@ export function MenuFiltros({ cantidad, etiqueta = "Filtros", children, onLimpia
 
 // ── Orden ───────────────────────────────────────────────────────────────────
 export function Orden({ valor, onCambio, opciones, etiqueta = "Ordenar" }: { valor: string; onCambio: (v: string) => void; opciones: [string, string][]; etiqueta?: string }) {
-  return (
-    <label className="ms-sel">
-      <select value={valor} onChange={(e) => onCambio(e.target.value)} aria-label={etiqueta}>
-        {opciones.map(([v, l]) => (
-          <option key={v} value={v}>
-            {l}
-          </option>
-        ))}
-      </select>
-      <IcAbajo />
-    </label>
-  );
+  return <Selector className="bar" valor={valor} onCambio={onCambio} etiqueta={etiqueta} placeholder={etiqueta} opciones={opciones.map(([v, l]) => ({ valor: v, texto: l }))} />;
 }
 
 // ── Chips de filtros activos ────────────────────────────────────────────────

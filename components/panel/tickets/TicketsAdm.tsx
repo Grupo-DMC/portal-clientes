@@ -7,11 +7,11 @@ import { useEntradaUrl } from "@/components/portal/useEntradaUrl";
 import { Buscador } from "@/components/ui/Barra";
 import { CampoTelefono, Estado, Fila } from "@/components/ui/Campos";
 import { useHoy } from "@/components/ui/Fechas";
-import { IcAbajo } from "@/components/ui/Iconos";
 import { Kpis, type DefKpi } from "@/components/ui/Kpis";
 import { Lista } from "@/components/ui/Lista";
 import { Paginacion, paginar } from "@/components/ui/Paginacion";
 import { PanelLateral } from "@/components/ui/PanelLateral";
+import { Selector } from "@/components/ui/Selector";
 import { useToast } from "@/components/ui/Toast";
 import type { PersonaDmc, Resultado } from "@/lib/datos/contratos/comun";
 import type { PrioridadTicket, Ticket } from "@/lib/datos/contratos/modulos";
@@ -148,15 +148,7 @@ export function TicketsAdm({ tickets, clientes, tiendas, tecnicos, ahora: ahoraT
   }, [x]);
 
   const select = (etiqueta: string, valor: string, todos: string, opciones: [string, string][], onCambio: (v: string) => void) => (
-    <label className="ms-sel">
-      <select value={valor} onChange={(e) => onCambio(e.target.value)} aria-label={etiqueta} className={valor ? "on" : undefined}>
-        <option value="">{todos}</option>
-        {opciones.map(([v, l]) => (
-          <option key={v} value={v}>{l}</option>
-        ))}
-      </select>
-      <IcAbajo />
-    </label>
+    <Selector valor={valor} onCambio={onCambio} etiqueta={etiqueta} className={valor ? "bar on" : "bar"} placeholder={todos} opciones={[{ valor: "", texto: todos }, ...opciones.map(([v, l]) => ({ valor: v, texto: l }))]} />
   );
 
   return (
@@ -341,10 +333,7 @@ function Acciones({ t, tienda, tecnicos }: { t: Ticket; tienda: string; tecnicos
     <p className="msg" id={id} role={err[k] ? "alert" : undefined}>{err[k] ?? ""}</p>
   );
   const selector = (vacio: string | null) => (
-    <select className={"input" + (err.tecnico ? " err" : "")} id="atTecSel" aria-label="Técnico" aria-describedby="atTecSelMsg" value={tec} onChange={(e) => { setTec(e.target.value); setErr({}); }}>
-      {vacio !== null && <option value="">{vacio}</option>}
-      {opciones.map((x) => <option key={x.id} value={x.id}>{x.nombre}</option>)}
-    </select>
+    <Selector className={"input" + (err.tecnico ? " err" : "")} id="atTecSel" etiqueta="Técnico" invalido={!!err.tecnico} describedBy="atTecSelMsg" valor={tec} onCambio={(v) => { setTec(v); setErr({}); }} placeholder="Elige un técnico" opciones={[...(vacio !== null ? [{ valor: "", texto: vacio }] : []), ...opciones.map((x) => ({ valor: x.id, texto: x.nombre }))]} />
   );
 
   return (
@@ -523,18 +512,12 @@ function NuevoTicket({ inicial, clientes, tiendas, tecnicos, onCerrar, onCreado 
           <h3><i>1</i>Cliente y tienda</h3>
           <div className="fr">
             <label htmlFor="atNCli">Cliente</label>
-            <select className={cls("cliente")} id="atNCli" value={cli} aria-describedby="atNCliMsg" onChange={(e) => { setCli(e.target.value); setSuc(""); sucActual.current = ""; setContactos({}); limpia("cliente"); }}>
-              <option value="">Elige el cliente</option>
-              {elegibles.map((c) => <option key={c.id} value={c.id}>{c.nombre}</option>)}
-            </select>
+            <Selector className={cls("cliente")} id="atNCli" etiqueta="Cliente" invalido={!!err.cliente} valor={cli} describedBy="atNCliMsg" onCambio={(v) => { setCli(v); setSuc(""); sucActual.current = ""; setContactos({}); limpia("cliente"); }} placeholder="Elige el cliente" opciones={[{ valor: "", texto: "Elige el cliente" }, ...elegibles.map((c) => ({ valor: c.id, texto: c.nombre }))]} />
             {m("cliente", "atNCliMsg")}
           </div>
           <div className="fr">
             <label htmlFor="atNSuc">Tienda</label>
-            <select className={cls("sucursal")} id="atNSuc" value={suc} disabled={!cli} aria-describedby="atNSucMsg" onChange={(e) => { setSuc(e.target.value); sucActual.current = e.target.value; limpia("sucursal"); sugerir(contactos[e.target.value]); }}>
-              <option value="">{cli ? `Elige una tienda (${delCliente.length})` : "Elige primero el cliente"}</option>
-              {delCliente.map((s) => <option key={s.id} value={s.id}>{s.nombre}</option>)}
-            </select>
+            <Selector className={cls("sucursal")} id="atNSuc" etiqueta="Tienda" invalido={!!err.sucursal} valor={suc} disabled={!cli} describedBy="atNSucMsg" onCambio={(v) => { setSuc(v); sucActual.current = v; limpia("sucursal"); sugerir(contactos[v]); }} opciones={[{ valor: "", texto: cli ? `Elige una tienda (${delCliente.length})` : "Elige primero el cliente" }, ...delCliente.map((s) => ({ valor: s.id, texto: s.nombre }))]} />
             {m("sucursal", "atNSucMsg")}
           </div>
         </section>
@@ -562,10 +545,7 @@ function NuevoTicket({ inicial, clientes, tiendas, tecnicos, onCerrar, onCreado 
           </div>
           <div className="fr">
             <label htmlFor="atNTec">Asignar ahora a <span className="pf-opt">(opcional)</span></label>
-            <select className={cls("tecnico")} id="atNTec" value={tec} aria-describedby="atNTecMsg" onChange={(e) => { setTec(e.target.value); limpia("tecnico"); }}>
-              <option value="">Dejar sin asignar</option>
-              {tecnicos.map((x) => <option key={x.id} value={x.id}>{x.nombre}</option>)}
-            </select>
+            <Selector className={cls("tecnico")} id="atNTec" etiqueta="Asignar ahora a" invalido={!!err.tecnico} valor={tec} describedBy="atNTecMsg" onCambio={(v) => { setTec(v); limpia("tecnico"); }} placeholder="Dejar sin asignar" opciones={[{ valor: "", texto: "Dejar sin asignar" }, ...tecnicos.map((x) => ({ valor: x.id, texto: x.nombre }))]} />
             {m("tecnico", "atNTecMsg")}
           </div>
         </section>

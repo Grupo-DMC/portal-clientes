@@ -9,6 +9,7 @@ import { folioVisible } from "@/components/portal/datosSeguros";
 import { Estado } from "@/components/ui/Campos";
 import { useHoy } from "@/components/ui/Fechas";
 import { IcDer } from "@/components/ui/Iconos";
+import { Selector } from "@/components/ui/Selector";
 import { useToast } from "@/components/ui/Toast";
 import { VIAS_APROBACION, type Cotizacion, type Despacho, type Trabajo, type ViaAprobacion } from "@/lib/datos/contratos/modulos";
 import { errorOc } from "@/lib/datos/reglas/comercial";
@@ -156,9 +157,7 @@ function RegistrarAprobacion({ c, cliente, onVolver }: { c: Cotizacion; cliente:
       <div className="g2">
         <div className="fr">
           <label htmlFor="aqVia">Cómo aprobó</label>
-          <select className="input" id="aqVia" value={via} onChange={(e) => setVia(e.target.value as ViaAprobacion)} autoFocus>
-            {VIAS_APROBACION.map((v) => <option key={v}>{v}</option>)}
-          </select>
+          <Selector className="input" id="aqVia" etiqueta="Cómo aprobó" valor={via} onCambio={(v) => setVia(v as ViaAprobacion)} autoFocus opciones={VIAS_APROBACION.map((v) => ({ valor: v, texto: v }))} />
         </div>
         <div className="fr">
           <label htmlFor="aqOc">N° de orden de compra <span className="pf-opt">opcional</span></label>

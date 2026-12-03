@@ -8,6 +8,7 @@ import { useHoy } from "@/components/ui/Fechas";
 import { IcDer } from "@/components/ui/Iconos";
 import { Kpis, type DefKpi } from "@/components/ui/Kpis";
 import { PanelLateral } from "@/components/ui/PanelLateral";
+import { Selector } from "@/components/ui/Selector";
 import { useToast } from "@/components/ui/Toast";
 import type { Cotizacion, Despacho, Trabajo } from "@/lib/datos/contratos/modulos";
 import { deTexto, dmy, hhmm } from "@/lib/datos/reglas/fechas";
@@ -471,9 +472,7 @@ function DetalleCot({ c, modo, setModo, nombre, suc, cliente, despachos, trabajo
             </div>
             <div className="fr">
               <label htmlFor="qdHor">Horario de recepción <span className="pf-opt">opcional</span></label>
-              <select className="input" id="qdHor" value={horario} onChange={(e) => setHorario(e.target.value)}>
-                {HORARIOS.map((h) => <option key={h}>{h}</option>)}
-              </select>
+              <Selector className="input" id="qdHor" etiqueta="Horario de recepción" valor={horario} onCambio={setHorario} opciones={HORARIOS.map((h) => ({ valor: h, texto: h }))} />
             </div>
           </div>
           <label className="tw-chk"><input type="checkbox" checked={acepto} onChange={(e) => { setAcepto(e.target.checked); setErr({}); }} aria-describedby="qdaceptoMsg" /> Revisé el detalle y acepto las condiciones de la cotización</label>
@@ -730,10 +729,7 @@ function PedirCotizacion({ base, sucursales, ejecutivo, onCerrar, onEnviada }: {
           <h3><i>1</i>Para qué tienda</h3>
           <div className="fr">
             <label htmlFor="qdPSuc">Tienda</label>
-            <select className={"input" + (err.sucursal ? " err" : "")} id="qdPSuc" value={sucursal} onChange={(e) => { setSucursal(e.target.value); setErr((x) => ({ ...x, sucursal: "" })); }} aria-describedby="qdPsucursalMsg" autoFocus>
-              <option value="">Elige la tienda</option>
-              {activas.map((s) => <option key={s.id} value={s.id}>{s.nombre} · {s.comuna}</option>)}
-            </select>
+            <Selector className={"input" + (err.sucursal ? " err" : "")} id="qdPSuc" etiqueta="Tienda" invalido={!!err.sucursal} valor={sucursal} onCambio={(v) => { setSucursal(v); setErr((x) => ({ ...x, sucursal: "" })); }} describedBy="qdPsucursalMsg" autoFocus placeholder="Elige la tienda" opciones={[{ valor: "", texto: "Elige la tienda" }, ...activas.map((s) => ({ valor: s.id, texto: `${s.nombre} · ${s.comuna}` }))]} />
             {msg("sucursal")}
           </div>
         </section>

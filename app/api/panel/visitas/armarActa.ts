@@ -6,7 +6,7 @@ import type { VisitaDetalle } from "@/lib/datos/contratos/modulos";
 import { firmaMuestra, fotoMuestra } from "@/lib/datos/demo/muestras";
 import { hhmm } from "@/lib/datos/reglas/fechas";
 import { nombreLocal } from "@/lib/datos/reglas/texto";
-import { leerFirmaTienda, leerFotos } from "@/lib/datos/sql/archivos";
+import { fechaFirma, leerFirmaTienda, leerFotos } from "@/lib/datos/sql/archivos";
 import { generarPdfActa } from "@/lib/pdf/acta";
 
 // Acta en PDF de una visita para la administración (mismo generador que el portal
@@ -46,8 +46,9 @@ export async function pdfActa(ctx: Contexto, v: VisitaDetalle, f: FuentesAdm): P
     ? await Promise.all(Array.from({ length: v.fotos }, async (_, i) => ({ bytes: await fotoMuestra(v.folio, i + 1, local), mime: "image/jpeg", etiqueta: `Foto ${i + 1}` })))
     : (await leerFotos(suyo, v.folio)).map((a, i) => ({ bytes: new Uint8Array(a.bytes), mime: a.mime, etiqueta: a.etiqueta || `Foto ${i + 1}` }));
   const real = !demo && v.firma ? await leerFirmaTienda(suyo, v.folio) : null;
-  const firmadoEn = real ? `${real.firmadoEn.slice(8, 10)}-${real.firmadoEn.slice(5, 7)}-${real.firmadoEn.slice(0, 4)} ${real.firmadoEn.slice(11, 16)}` : v.inicio > 0 ? `${dmy} ${hhmm(v.termino)}` : dmy;
-  const imagen = demo ? { bytes: await firmaMuestra(v.folio), mime: "image/png" } : real ? { bytes: new Uint8Array(real.bytes), mime: real.mime } : null;
+  const firmadoEn = fechaFirma(real?.firmadoEn) ?? (v.inicio > 0 ? `${dmy} ${hhmm(v.termino)}` : dmy);
+  // Datos reales: solo la imagen guardada en la base; sin ella, el acta lo dice.
+  const imagen = demo ? { bytes: await firmaMuestra(v.folio), mime: "image/png" } : real?.imagen ? { bytes: new Uint8Array(real.imagen.bytes), mime: real.imagen.mime } : null;
   // Una visita sin horas registradas (datos antiguos) no inventa horario.
   const conHora = v.inicio > 0;
 

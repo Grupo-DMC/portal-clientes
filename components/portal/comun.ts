@@ -28,6 +28,12 @@ export function avDia(d: Date, hoy: Date): string {
   return base[0].toUpperCase() + base.slice(1);
 }
 
+/** «el jueves 27 de noviembre» o «mañana, jueves…» (sin artículo): para completar «prefiere…». */
+export function elDia(d: Date, hoy: Date): string {
+  const t = avDia(d, hoy).toLowerCase();
+  return /^(hoy|mañana|ayer),/.test(t) ? t : "el " + t;
+}
+
 /** 25-11-2026 08:45 (prototipo: tkFH). */
 export const fechaHora = (d: Date) => `${pad(d.getDate())}-${pad(d.getMonth() + 1)}-${d.getFullYear()} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
 
@@ -48,6 +54,23 @@ export interface EventoIcs {
   titulo: string;
   lugar: string;
   descripcion: string;
+}
+
+/**
+ * Enlaces que abren el evento ya rellenado en Google Calendar o en Outlook
+ * (Microsoft 365) en la web, sin descargar ningún archivo. Google recibe la hora
+ * como hora de Chile; Outlook la toma en la zona horaria de quien lo abre.
+ */
+export function enlacesCalendario(x: Omit<EventoIcs, "uid">): { google: string; outlook: string } {
+  const fin = new Date(+x.inicio + x.minutos * 60e3);
+  const iso = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}:00`;
+  const g = (d: Date) => iso(d).replace(/[-:]/g, "");
+  // encodeURIComponent y no URLSearchParams: Outlook muestra como «+» los espacios codificados así.
+  const q = (p: Record<string, string>) => Object.entries(p).map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join("&");
+  return {
+    google: "https://calendar.google.com/calendar/render?" + q({ action: "TEMPLATE", text: x.titulo, dates: `${g(x.inicio)}/${g(fin)}`, ctz: "America/Santiago", location: x.lugar, details: x.descripcion }),
+    outlook: "https://outlook.office.com/calendar/0/deeplink/compose?" + q({ path: "/calendar/action/compose", rru: "addevent", subject: x.titulo, startdt: iso(x.inicio), enddt: iso(fin), location: x.lugar, body: x.descripcion }),
+  };
 }
 
 export function descargarIcs(eventos: EventoIcs[], archivo: string, sello: Date) {

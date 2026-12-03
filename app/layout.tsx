@@ -3,6 +3,8 @@ import { Figtree, Outfit } from "next/font/google";
 import "./estilos/tailwind.css";
 import "./estilos/prototipo.css";
 import "./estilos/app.css";
+import "./estilos/selector.css";
+import "./estilos/media.css";
 import { errorDeConfiguracion } from "@/lib/modo";
 
 // Tipografías del prototipo, autoalojadas por next/font (sin pedidos a Google

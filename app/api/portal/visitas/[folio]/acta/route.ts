@@ -1,5 +1,5 @@
 import { getRepos, usandoDemo } from "@/lib/datos";
-import { leerFirmaTienda, leerFotos } from "@/lib/datos/sql/archivos";
+import { fechaFirma, leerFirmaTienda, leerFotos } from "@/lib/datos/sql/archivos";
 import { fotoMuestra, firmaMuestra } from "@/lib/datos/demo/muestras";
 import { hhmm } from "@/lib/datos/reglas/fechas";
 import { nombreLocal } from "@/lib/datos/reglas/texto";
@@ -43,8 +43,9 @@ export async function GET(_req: Request, { params }: { params: Promise<{ folio: 
         : {
             nombre: v.firma.nombre,
             rut: v.firma.rut,
-            firmadoEn: firmaReal ? `${firmaReal.firmadoEn.slice(8, 10)}-${firmaReal.firmadoEn.slice(5, 7)}-${firmaReal.firmadoEn.slice(0, 4)} ${firmaReal.firmadoEn.slice(11, 16)}` : `${d}-${m}-${y} ${hhmm(v.termino)}`,
-            imagen: firmaReal ? { bytes: new Uint8Array(firmaReal.bytes), mime: firmaReal.mime } : null,
+            firmadoEn: fechaFirma(firmaReal?.firmadoEn) ?? `${d}-${m}-${y} ${hhmm(v.termino)}`,
+            // Solo la imagen guardada en la base: sin ella, el acta lo dice.
+            imagen: firmaReal?.imagen ? { bytes: new Uint8Array(firmaReal.imagen.bytes), mime: firmaReal.imagen.mime } : null,
           }
       : null;
 

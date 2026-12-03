@@ -7,6 +7,7 @@ import { avDia, num } from "@/components/portal/comun";
 import { cuandoDespacho, IcCamion, PasosDespacho, SeguimientoDespacho, unidades } from "@/components/portal/comercial/comun";
 import { folioVisible } from "@/components/portal/datosSeguros";
 import { SelectorFechas, useHoy } from "@/components/ui/Fechas";
+import { Selector } from "@/components/ui/Selector";
 import { useToast } from "@/components/ui/Toast";
 import { FRANJAS_DESPACHO, TRANSPORTES_DESPACHO, type Cotizacion, type Despacho, type FranjaDespacho, type TransporteDespacho } from "@/lib/datos/contratos/modulos";
 import { DIAS_AGENDA_DESPACHO, errorNota, problemaAbierto, TRANSPORTE_TECNICO, validarAgenda, validarEntrega } from "@/lib/datos/reglas/comercial";
@@ -124,16 +125,12 @@ function Agendar({ x, cliente }: { x: Despacho; cliente: string }) {
         </div>
         <div className="fr">
           <label htmlFor="aqV">Franja</label>
-          <select className="input" id="aqV" value={franja} onChange={(e) => setFranja(e.target.value as FranjaDespacho)}>
-            {FRANJAS_DESPACHO.map((f) => <option key={f}>{f}</option>)}
-          </select>
+          <Selector className="input" id="aqV" etiqueta="Franja" valor={franja} onCambio={(v) => setFranja(v as FranjaDespacho)} opciones={FRANJAS_DESPACHO.map((v) => ({ valor: v, texto: v }))} />
           {msg("franja")}
         </div>
         <div className="fr">
           <label htmlFor="aqT">Transporte</label>
-          <select className="input" id="aqT" value={transporte} onChange={(e) => { setTransporte(e.target.value as TransporteDespacho); setErr((x) => ({ ...x, seguimiento: "" })); }}>
-            {TRANSPORTES_DESPACHO.map((t) => <option key={t}>{t}</option>)}
-          </select>
+          <Selector className="input" id="aqT" etiqueta="Transporte" valor={transporte} onCambio={(v) => { setTransporte(v as TransporteDespacho); setErr((x) => ({ ...x, seguimiento: "" })); }} opciones={TRANSPORTES_DESPACHO.map((v) => ({ valor: v, texto: v }))} />
           {msg("transporte")}
         </div>
         <div className="fr">

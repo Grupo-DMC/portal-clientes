@@ -26,7 +26,8 @@ export function visitaDto(ctx: Contexto, v: Crudo): Visita {
     ayudante: v.ay ? { id: v.ay.id, nombre: v.ay.n } : null,
     trabajos: v.trabajos ?? [],
     problemas: (v.prob ?? []).map((p: Crudo) => ({ tipo: p.tipo ?? String(p), estado: p.estado ?? "abierto", ...(p.nota ? { nota: credencialesOcultas(p.nota) } : {}) })),
-    firma: f ? { nombre: f.nombre, cargo: f.cargo, rut: rutParaMostrar({ completo: f.rutFull ?? null, enmascarado: f.rut }, ctx.rutCompleto) } : null,
+    // En el demo toda firma tiene su imagen: la de muestra (muestras.ts).
+    firma: f ? { nombre: f.nombre, cargo: f.cargo, rut: rutParaMostrar({ completo: f.rutFull ?? null, enmascarado: f.rut }, ctx.rutCompleto), imagen: true } : null,
     fotos: v.fotos ?? 0,
     videos: v.videos ?? 0,
     notas: credencialesOcultas(v.notas ?? ""),

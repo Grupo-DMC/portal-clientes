@@ -1,10 +1,11 @@
 import "server-only";
 import sharp from "sharp";
 import { FIRMA_VIEWBOX, trazoFirma } from "../reglas/firma";
+import { VIDEO_MUESTRA_BASE64 } from "./muestraVideo";
 
 // Archivos de muestra del modo demo: el prototipo no tiene fotos ni videos
-// reales, así que el acta en PDF y los ZIP llevan imágenes generadas que dicen
-// «Imagen de muestra». Se guardan en memoria (son pocas y livianas).
+// reales, así que la página, el acta en PDF y los ZIP llevan imágenes generadas que
+// dicen «Imagen de muestra». Se guardan en memoria (son pocas y livianas).
 
 const cache = new Map<string, Uint8Array>();
 
@@ -31,7 +32,7 @@ export async function fotoMuestra(folio: string, n: number, sucursal: string): P
   return bytes;
 }
 
-/** Firma del acta como PNG transparente (mismo trazo que la página). */
+/** Firma de muestra como PNG transparente (la misma en la página y en el acta). */
 export async function firmaMuestra(folio: string): Promise<Uint8Array> {
   const clave = `s:${folio}`;
   const hecha = cache.get(clave);
@@ -42,7 +43,11 @@ export async function firmaMuestra(folio: string): Promise<Uint8Array> {
   return bytes;
 }
 
-/** En el demo no hay videos: cada video del ZIP es un aviso de texto con su nombre y duración. */
+let video: Uint8Array | null = null;
+/** El video que se reproduce en la página en el demo: el mismo para todas las visitas. */
+export const videoDemo = (): Uint8Array => (video ??= new Uint8Array(Buffer.from(VIDEO_MUESTRA_BASE64, "base64")));
+
+/** En el demo no hay videos reales: cada video del ZIP es un aviso de texto con su nombre y duración. */
 export function videoMuestra(folio: string, nombre: string, duracion: number | null): Uint8Array {
   const dur = duracion == null ? "" : ` (${Math.floor(duracion / 60)}:${String(duracion % 60).padStart(2, "0")})`;
   return new TextEncoder().encode(

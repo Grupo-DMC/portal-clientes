@@ -3,16 +3,17 @@ import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { registrarDescarga } from "@/app/actions/notificaciones";
 import { agendarTrabajo, cancelarTrabajo, marcarConfirmado, reprogramarTrabajo } from "@/app/actions/panel/trabajos";
-import { avDia, descargarIcs } from "@/components/portal/comun";
+import { avDia, descargarIcs, elDia } from "@/components/portal/comun";
 import { durTxt, ESTADO_NEUTRO, horaTxt, minDia, tecnicoDe, tipoDe, TIPOS, tituloDe, valido } from "@/components/portal/trabajos/comun";
 import { useEntradaUrl } from "@/components/portal/useEntradaUrl";
 import { Segmentado } from "@/components/ui/Barra";
 import { BotonConfirmar } from "@/components/ui/BotonConfirmar";
 import { Estado } from "@/components/ui/Campos";
 import { SelectorFechas, useHoy } from "@/components/ui/Fechas";
-import { IcAbajo, IcCheck, IcDer, IcIzq } from "@/components/ui/Iconos";
+import { IcCheck, IcDer, IcIzq } from "@/components/ui/Iconos";
 import { Kpis, type DefKpi } from "@/components/ui/Kpis";
 import { PanelLateral } from "@/components/ui/PanelLateral";
+import { Selector } from "@/components/ui/Selector";
 import { useToast } from "@/components/ui/Toast";
 import type { PersonaDmc } from "@/lib/datos/contratos/comun";
 import type { OrigenTrabajo, Trabajo } from "@/lib/datos/contratos/modulos";
@@ -170,13 +171,7 @@ export function AgendaAdm({ trabajos, clientes, tiendas, tecnicos, tickets, ahor
 
   const x = abierto ? trabajos.find((t) => t.id === abierto && valido(t)) ?? null : null;
   const select = (etiqueta: string, valor: string, vacio: string, opciones: [string, string][], onCambio: (v: string) => void) => (
-    <label className="ms-sel">
-      <select value={valor} onChange={(e) => onCambio(e.target.value)} aria-label={etiqueta} className={valor ? "on" : undefined}>
-        <option value="">{vacio}</option>
-        {opciones.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-      </select>
-      <IcAbajo />
-    </label>
+    <Selector valor={valor} onCambio={onCambio} etiqueta={etiqueta} className={valor ? "bar on" : "bar"} placeholder={vacio} opciones={[{ valor: "", texto: vacio }, ...opciones.map(([v, l]) => ({ valor: v, texto: l }))]} />
   );
 
   return (
@@ -377,7 +372,7 @@ function CamposCuando({ v, onCambio, err, tecnicos, sinTecnico }: { v: Cuando; o
   const duraciones = DURACIONES.includes(v.duracion) ? DURACIONES : [...DURACIONES, v.duracion].sort((a, b) => a - b);
   const m = (k: string, id: string) => <p className="msg" id={id} role={err[k] ? "alert" : undefined}>{err[k] ?? ""}</p>;
   const cls = (k: string) => "input" + (err[k] ? " err" : "");
-  const opciones = tecnicos.map((t) => <option key={t.id} value={t.id}>{t.nombre}</option>);
+  const opciones = tecnicos.map((t) => ({ valor: t.id, texto: t.nombre }));
   return (
     <div className="tw-form">
       <div className="fr">
@@ -387,32 +382,22 @@ function CamposCuando({ v, onCambio, err, tecnicos, sinTecnico }: { v: Cuando; o
       </div>
       <div className="fr">
         <label htmlFor="twH">Hora</label>
-        <select className={cls("hora")} id="twH" value={v.hora} onChange={(e) => onCambio({ hora: e.target.value })} aria-describedby="twHMsg">
-          {horas.map((h) => <option key={h} value={h}>{h === "00:00" ? "Sin hora" : h}</option>)}
-        </select>
+        <Selector className={cls("hora")} id="twH" etiqueta="Hora" invalido={!!err.hora} valor={v.hora} onCambio={(x) => onCambio({ hora: x })} describedBy="twHMsg" opciones={horas.map((h) => ({ valor: h, texto: h === "00:00" ? "Sin hora" : h }))} />
         {m("hora", "twHMsg")}
       </div>
       <div className="fr">
         <label htmlFor="twD">Duración</label>
-        <select className={cls("duracion")} id="twD" value={v.duracion} onChange={(e) => onCambio({ duracion: Number(e.target.value) })} aria-describedby="twDMsg">
-          {duraciones.map((d) => <option key={d} value={d}>{durTxt(d)}</option>)}
-        </select>
+        <Selector className={cls("duracion")} id="twD" etiqueta="Duración" invalido={!!err.duracion} valor={String(v.duracion)} onCambio={(x) => onCambio({ duracion: Number(x) })} describedBy="twDMsg" opciones={duraciones.map((d) => ({ valor: String(d), texto: durTxt(d) }))} />
         {m("duracion", "twDMsg")}
       </div>
       <div className="fr">
         <label htmlFor="twT">Técnico</label>
-        <select className={cls("tecnico")} id="twT" value={v.tecnico} onChange={(e) => onCambio({ tecnico: e.target.value })} aria-describedby="twTMsg">
-          {sinTecnico && <option value="">{sinTecnico}</option>}
-          {opciones}
-        </select>
+        <Selector className={cls("tecnico")} id="twT" etiqueta="Técnico" invalido={!!err.tecnico} valor={v.tecnico} onCambio={(x) => onCambio({ tecnico: x })} describedBy="twTMsg" placeholder="Elige el técnico" opciones={sinTecnico ? [{ valor: "", texto: sinTecnico }, ...opciones] : opciones} />
         {m("tecnico", "twTMsg")}
       </div>
       <div className="fr">
         <label htmlFor="twA">Apoyo</label>
-        <select className={cls("apoyo")} id="twA" value={v.apoyo} onChange={(e) => onCambio({ apoyo: e.target.value })} aria-describedby="twAMsg">
-          <option value="">Sin apoyo</option>
-          {opciones}
-        </select>
+        <Selector className={cls("apoyo")} id="twA" etiqueta="Apoyo" invalido={!!err.apoyo} valor={v.apoyo} onCambio={(x) => onCambio({ apoyo: x })} describedBy="twAMsg" placeholder="Sin apoyo" opciones={[{ valor: "", texto: "Sin apoyo" }, ...opciones]} />
         {m("apoyo", "twAMsg")}
       </div>
     </div>
@@ -535,7 +520,7 @@ function Reprogramar({ x, trabajos, nombreCli, tecnicos, onCerrar, onFecha }: Pr
     onCerrar();
   };
   const repr = x.estado === "repr";
-  const pedido = x.pedido ? [`Motivo: ${x.pedido.motivo || "sin dato"}`, x.pedido.fecha ? `prefieren el ${avDia(deTexto(x.pedido.fecha), hoy).toLowerCase()}` : ""].filter(Boolean).join(" · ") : "Sin motivo anotado.";
+  const pedido = x.pedido ? [`Motivo: ${x.pedido.motivo || "sin dato"}`, x.pedido.fecha ? `prefieren ${elDia(deTexto(x.pedido.fecha), hoy)}` : ""].filter(Boolean).join(" · ") : "Sin motivo anotado.";
 
   return (
     <>
@@ -667,18 +652,12 @@ function NuevoTrabajo({ inicial, clientes, tiendas, tecnicos, tickets, onCerrar,
           <div className="g2">
             <div className="fr">
               <label htmlFor="twNCli">Cliente</label>
-              <select className={cls("cliente")} id="twNCli" value={cli} aria-describedby="twNCliMsg" onChange={(e) => { setCli(e.target.value); setSuc(""); limpia("cliente"); }}>
-                <option value="">Elige el cliente</option>
-                {elegibles.map((c) => <option key={c.id} value={c.id}>{c.nombre}</option>)}
-              </select>
+              <Selector className={cls("cliente")} id="twNCli" etiqueta="Cliente" invalido={!!err.cliente} valor={cli} describedBy="twNCliMsg" onCambio={(x) => { setCli(x); setSuc(""); limpia("cliente"); }} placeholder="Elige el cliente" opciones={[{ valor: "", texto: "Elige el cliente" }, ...elegibles.map((c) => ({ valor: c.id, texto: c.nombre }))]} />
               {m("cliente", "twNCliMsg")}
             </div>
             <div className="fr">
               <label htmlFor="twNSuc">Tienda</label>
-              <select className={cls("sucursal")} id="twNSuc" value={suc} disabled={!cli} aria-describedby="twNSucMsg" onChange={(e) => { setSuc(e.target.value); limpia("sucursal"); }}>
-                <option value="">{cli ? `Elige una tienda (${delCliente.length})` : "Elige primero el cliente"}</option>
-                {delCliente.map((s) => <option key={s.id} value={s.id}>{s.nombre}</option>)}
-              </select>
+              <Selector className={cls("sucursal")} id="twNSuc" etiqueta="Tienda" invalido={!!err.sucursal} valor={suc} disabled={!cli} describedBy="twNSucMsg" onCambio={(x) => { setSuc(x); limpia("sucursal"); }} opciones={[{ valor: "", texto: cli ? `Elige una tienda (${delCliente.length})` : "Elige primero el cliente" }, ...delCliente.map((s) => ({ valor: s.id, texto: s.nombre }))]} />
               {m("sucursal", "twNSucMsg")}
             </div>
           </div>
@@ -707,10 +686,7 @@ function NuevoTrabajo({ inicial, clientes, tiendas, tecnicos, tickets, onCerrar,
           {origen === "tk" && (
             <div className="fr">
               <label htmlFor="twNTk">Ticket</label>
-              <select className={cls("ticket")} id="twNTk" value={ticketElegido} aria-describedby="twNTkMsg" onChange={(e) => { setTicket(e.target.value); limpia("ticket"); }}>
-                <option value="">{abiertos.length ? "Elige el ticket" : "No hay tickets abiertos en esta tienda"}</option>
-                {abiertos.map((t) => <option key={t.id} value={t.id}>{t.id} · {t.tipo}</option>)}
-              </select>
+              <Selector className={cls("ticket")} id="twNTk" etiqueta="Ticket" invalido={!!err.ticket} valor={ticketElegido} describedBy="twNTkMsg" onCambio={(x) => { setTicket(x); limpia("ticket"); }} opciones={[{ valor: "", texto: abiertos.length ? "Elige el ticket" : "No hay tickets abiertos en esta tienda" }, ...abiertos.map((t) => ({ valor: t.id, texto: `${t.id} · ${t.tipo}` }))]} />
               {m("ticket", "twNTkMsg")}
             </div>
           )}

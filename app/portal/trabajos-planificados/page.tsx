@@ -26,7 +26,6 @@ export default async function Pagina({ searchParams }: { searchParams: Promise<{
       visitas={d.visitas}
       sucursales={d.sucursales}
       ahora={d.ahora}
-      cliente={d.cliente || "cliente"}
       soloLectura={ctx.soloLectura}
       abrirInicial={id}
     />
