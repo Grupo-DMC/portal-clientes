@@ -1,4 +1,5 @@
 "use client";
+import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { actualizarCuentaAdm, claveTemporalAdm, crearCuentaAdm, eliminarCuentaAdm, enviarEnlaceAdm, reactivarCuentaAdm, suspenderCuentaAdm } from "@/app/actions/panel/admin";
 import { BotonConfirmar } from "@/components/ui/BotonConfirmar";
@@ -6,9 +7,9 @@ import { CampoTelefono, ClaveUnaVez, Estado, Fila } from "@/components/ui/Campos
 import { PanelLateral } from "@/components/ui/PanelLateral";
 import { useToast } from "@/components/ui/Toast";
 import type { CuentaPortal, RolPortal, SolicitudClaveAdm } from "@/lib/datos/contratos/modulos";
-import { deTexto, dmy, hace, hhmm } from "@/lib/datos/reglas/fechas";
+import { hhmm } from "@/lib/datos/reglas/fechas";
 import { iniciales, plural } from "@/lib/datos/reglas/texto";
-import { cmp, diasDesde, fechaCorta, useAccion, useAdmin } from "../comun";
+import { cmp, diasDesde, fechaCorta, fechaDe, haceTxt, useAccion, useAdmin } from "../comun";
 
 // Panel de una cuenta del portal (prototipo: cuSheet, cuBody y cuFormHTML):
 // vista por bloques, cada uno editable por separado (qué puede hacer, qué
@@ -22,15 +23,40 @@ export const PERMS: { g: string; items: [string, string][] }[] = [
 ];
 const TODOS = PERMS.flatMap((g) => g.items);
 export const CU_EST: Record<string, [string, string]> = { activa: ["ok", "Activa"], invitada: ["inv", "Invitación pendiente"], suspendida: ["sus", "Suspendida"] };
+/** Tono y texto del estado de una cuenta (un estado desconocido no rompe la fila). */
+export const estadoCuenta = (e: string | null | undefined): [string, string] => CU_EST[e ?? ""] ?? ["off", e ? e[0].toUpperCase() + e.slice(1) : "Sin estado"];
 
-export const alcanceTexto = (u: CuentaPortal) =>
-  u.alcance.t === "todo" ? "Todo el cliente" : u.alcance.t === "regiones" ? (u.alcance.v.length === 1 ? "Región " + u.alcance.v[0] : `${u.alcance.v.length} regiones`) : `${u.alcance.v.length} ${plural(u.alcance.v.length, "sucursal", "sucursales")}`;
+/** Alcance de la cuenta, siempre bien formado (con datos reales puede llegar incompleto). */
+export const alcanceDe = (u: CuentaPortal): Alc => {
+  const a = u.alcance as Partial<Alc> | null | undefined;
+  const t = a?.t === "regiones" || a?.t === "sucursales" ? a.t : "todo";
+  return { t, v: Array.isArray(a?.v) ? a.v.filter((x): x is string => typeof x === "string") : [] };
+};
+export const alcanceTexto = (u: CuentaPortal) => {
+  const a = alcanceDe(u);
+  return a.t === "todo" ? "Todo el cliente" : a.t === "regiones" ? (a.v.length === 1 ? "Región " + a.v[0] : `${a.v.length} regiones`) : `${a.v.length} ${plural(a.v.length, "sucursal", "sucursales")}`;
+};
 export const cuando = (iso: string | null, hoy: string) => {
   if (!iso) return "Nunca";
   const n = diasDesde(iso, hoy);
-  const h = hace(n);
+  if (!Number.isFinite(n)) return "—";
+  const h = haceTxt(n);
   return n <= 0 ? "Hoy" : h[0].toUpperCase() + h.slice(1);
 };
+
+/** Rol de una cuenta. Un rol propio de su cliente (no está en la lista de roles base) muestra el nombre y los permisos que traiga la cuenta, o «Rol propio». */
+export function infoRol(u: CuentaPortal, roles: RolPortal[]): { nombre: string; descripcion: string; permisos: string[]; conocido: boolean } {
+  const r = roles.find((x) => x.id === u.rolId);
+  if (r) return { nombre: r.nombre, descripcion: r.descripcion ?? "", permisos: r.permisos ?? [], conocido: true };
+  // Campos opcionales que puede traer la cuenta cuando su rol no está en la lista (contrato: aún no declarados).
+  const x = u as CuentaPortal & { rolNombre?: unknown; permisos?: unknown };
+  return {
+    nombre: typeof x.rolNombre === "string" && x.rolNombre.trim() ? x.rolNombre : u.rolId ? "Rol propio" : "Sin rol",
+    descripcion: u.rolId ? "Rol creado por el cliente para su empresa." : "",
+    permisos: Array.isArray(x.permisos) ? x.permisos.filter((k): k is string => typeof k === "string") : [],
+    conocido: false,
+  };
+}
 
 const IOK = <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5" /></svg>;
 const INO = <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12" /></svg>;
@@ -48,12 +74,14 @@ interface Props {
   onCreada: (id: string, claveTemporal?: string) => void;
   /** Clave temporal recién generada al crear (se muestra una vez). */
   claveInicial?: { id: string; clave: string } | null;
+  /** «Editar los permisos del rol «X»»: abre la pestaña Roles con ese rol. Sin él, navega a /panel/cuentas?tab=roles&rol=. */
+  onVerRol?: (rolId: string) => void;
 }
 
-export function PanelCuenta({ id, clienteInicial, cuentas, roles, solicitudes, onCerrar, onCreada, claveInicial }: Props) {
+export function PanelCuenta({ id, clienteInicial, cuentas, roles, solicitudes, onCerrar, onCreada, claveInicial, onVerRol }: Props) {
   const u = id ? cuentas.find((x) => x.id === id) : undefined;
   if (id && !u) return null;
-  return u ? <VerCuenta key={u.id} u={u} roles={roles} solicitudes={solicitudes} onCerrar={onCerrar} claveInicial={claveInicial?.id === u.id ? claveInicial.clave : null} /> : <NuevaCuenta clienteInicial={clienteInicial} roles={roles} onCerrar={onCerrar} onCreada={onCreada} />;
+  return u ? <VerCuenta key={u.id} u={u} roles={roles} solicitudes={solicitudes} onCerrar={onCerrar} onVerRol={onVerRol} claveInicial={claveInicial?.id === u.id ? claveInicial.clave : null} /> : <NuevaCuenta clienteInicial={clienteInicial} roles={roles} onCerrar={onCerrar} onCreada={onCreada} />;
 }
 
 /** Selector de alcance (radios o select + casillas de regiones o sucursales). */
@@ -107,7 +135,7 @@ function NuevaCuenta({ clienteInicial, roles, onCerrar, onCreada }: { clienteIni
   const toast = useToast();
   const correr = useAccion();
   const raiz = useRef<HTMLDivElement>(null);
-  const [f, setF] = useState({ cli: clienteInicial ?? "", nombre: "", correo: "", tel: "", rol: "r-zona", entrega: "inv" as "inv" | "tmp" });
+  const [f, setF] = useState({ cli: clienteInicial ?? "", nombre: "", correo: "", tel: "", rol: roles.find((r) => r.id === "r-zona")?.id ?? roles[0]?.id ?? "", entrega: "inv" as "inv" | "tmp" });
   const [a, setA] = useState<Alc>({ t: "todo", v: [] });
   const [err, setErr] = useState<Record<string, string>>({});
   const [enviando, setEnviando] = useState(false);
@@ -163,8 +191,8 @@ function NuevaCuenta({ clienteInicial, roles, onCerrar, onCreada }: { clienteIni
             <CampoTelefono id="cuFTel" valor={f.tel} onCambio={set("tel", "telefono")} error={err.telefono} />
           </Fila>
           <Fila etiqueta="Rol" htmlFor="cuFRol" error={err.rol}>
-            <select id="cuFRol" className="input" value={f.rol} onChange={(e) => { set("rol")(e.target.value); setErr((x) => ({ ...x, alcance: "" })); }}>
-              {roles.map((r) => <option key={r.id} value={r.id}>{r.nombre}</option>)}
+            <select id="cuFRol" className={"input" + (err.rol ? " err" : "")} value={f.rol} disabled={!roles.length} onChange={(e) => { set("rol")(e.target.value); setErr((x) => ({ ...x, alcance: "" })); }}>
+              {roles.length ? roles.map((r) => <option key={r.id} value={r.id}>{r.nombre}</option>) : <option value="">No hay roles disponibles</option>}
             </select>
           </Fila>
         </div>
@@ -190,18 +218,20 @@ function NuevaCuenta({ clienteInicial, roles, onCerrar, onCreada }: { clienteIni
   );
 }
 
-function VerCuenta({ u, roles, solicitudes, onCerrar, claveInicial }: { u: CuentaPortal; roles: RolPortal[]; solicitudes: SolicitudClaveAdm[]; onCerrar: () => void; claveInicial: string | null }) {
+function VerCuenta({ u, roles, solicitudes, onCerrar, claveInicial, onVerRol }: { u: CuentaPortal; roles: RolPortal[]; solicitudes: SolicitudClaveAdm[]; onCerrar: () => void; claveInicial: string | null; onVerRol?: (rolId: string) => void }) {
   const ad = useAdmin();
   const toast = useToast();
+  const router = useRouter();
   const correr = useAccion();
   const hoy = ad.datos.hoy;
   const c = ad.cli(u.clienteId);
-  const r = roles.find((x) => x.id === u.rolId);
+  const r = infoRol(u, roles);
+  const ua = alcanceDe(u);
   const sq = solicitudes.find((s) => s.cuentaId === u.id && s.estado === "pendiente");
   const sucsC = ad.datos.sucursales.filter((s) => s.clienteId === u.clienteId);
   const [ed, setEd] = useState<"rol" | "alc" | "datos" | null>(null);
   const [rolSel, setRolSel] = useState(u.rolId);
-  const [alc, setAlc] = useState<Alc>(u.alcance);
+  const [alc, setAlc] = useState<Alc>(ua);
   const [dt, setDt] = useState({ nombre: u.nombre, correo: u.correo, tel: u.telefono });
   const [err, setErr] = useState<Record<string, string>>({});
   const [clave, setClave] = useState<string | null>(claveInicial);
@@ -213,7 +243,7 @@ function VerCuenta({ u, roles, solicitudes, onCerrar, claveInicial }: { u: Cuent
   const editar = (k: typeof ed) => {
     setErr({});
     setRolSel(u.rolId);
-    setAlc(u.alcance);
+    setAlc(ua);
     setDt({ nombre: u.nombre, correo: u.correo, tel: u.telefono });
     setEd(k);
   };
@@ -242,17 +272,24 @@ function VerCuenta({ u, roles, solicitudes, onCerrar, claveInicial }: { u: Cuent
     const res = await correr(claveTemporalAdm(u.id));
     if (res.ok) setClave(res.datos.clave);
   };
-  const est = CU_EST[u.estado];
-  const perms = r?.permisos ?? [];
-  const n = u.alcance.t === "todo" ? sucsC.length : u.alcance.t === "regiones" ? sucsC.filter((s) => u.alcance.v.includes(s.region)).length : u.alcance.v.length;
+  const est = estadoCuenta(u.estado);
+  const perms = r.permisos;
+  const verRol = () => {
+    if (onVerRol) onVerRol(u.rolId);
+    else {
+      onCerrar();
+      router.push(`/panel/cuentas?tab=roles&rol=${encodeURIComponent(u.rolId)}`);
+    }
+  };
+  const n = ua.t === "todo" ? sucsC.length : ua.t === "regiones" ? sucsC.filter((s) => ua.v.includes(s.region)).length : ua.v.length;
   const resumen =
-    u.alcance.t === "todo" ? (
-      <><b>Todas las sucursales de {c?.nombre}</b><span>{sucsC.length} {plural(sucsC.length, "sucursal", "sucursales")}, incluidas las que se agreguen después.</span></>
-    ) : u.alcance.t === "regiones" ? (
-      <><b>Solo {u.alcance.v.length === 1 ? "la región " + u.alcance.v[0] : u.alcance.v.slice(0, -1).join(", ") + " y " + u.alcance.v.at(-1)}</b><span>{n} de {sucsC.length} sucursales.</span></>
+    ua.t === "todo" ? (
+      <><b>Todas las sucursales{c ? ` de ${c.nombre}` : ""}</b><span>{sucsC.length} {plural(sucsC.length, "sucursal", "sucursales")}, incluidas las que se agreguen después.</span></>
+    ) : ua.t === "regiones" ? (
+      ua.v.length ? <><b>Solo {ua.v.length === 1 ? "la región " + ua.v[0] : ua.v.slice(0, -1).join(", ") + " y " + ua.v.at(-1)}</b><span>{n} de {sucsC.length} sucursales.</span></> : <><b>Ninguna región elegida</b><span>Elige qué regiones ve con «Cambiar».</span></>
     ) : (
       (() => {
-        const nom = u.alcance.v.map((x) => ad.suc(x)?.nombre).filter(Boolean) as string[];
+        const nom = ua.v.map((x) => ad.suc(x)?.nombre).filter(Boolean) as string[];
         return <><b>Solo {n} {plural(n, "sucursal", "sucursales")} de {sucsC.length}</b><span>{nom.slice(0, 4).join(", ")}{nom.length > 4 ? ` y ${nom.length - 4} más` : ""}.</span></>;
       })()
     );
@@ -262,13 +299,13 @@ function VerCuenta({ u, roles, solicitudes, onCerrar, claveInicial }: { u: Cuent
       <button type="button" className="btn-pri sm" onClick={() => guardar(k)}>Guardar</button>
     </div>
   );
-  const pedida = sq ? deTexto(sq.pedida) : null;
+  const pedida = sq ? fechaDe(sq.pedida) : null;
   return (
     <PanelLateral
       abierto
       onCerrar={onCerrar}
       titulo={<>{u.nombre}<Estado tono={est[0]}>{est[1]}</Estado></>}
-      subtitulo={`${u.correo} · ${c?.nombre ?? ""}`}
+      subtitulo={[u.correo, c?.nombre].filter(Boolean).join(" · ")}
       avatar={<span className="cu-av">{iniciales(u.nombre)}</span>}
       pie={
         <>
@@ -311,15 +348,15 @@ function VerCuenta({ u, roles, solicitudes, onCerrar, claveInicial }: { u: Cuent
             <i />
             <div>
               <b>Pidió recuperar su contraseña</b>
-              <span>{cuando(sq.pedida.slice(0, 10), hoy)} a las {hhmm(pedida.getHours() * 60 + pedida.getMinutes())} · {sq.canal}. Elige cómo ayudarle en «Contraseña».</span>
+              <span>{cuando(sq.pedida.slice(0, 10), hoy)} a las {hhmm(pedida.getHours() * 60 + pedida.getMinutes())}{sq.canal ? ` · ${sq.canal}` : ""}. Elige cómo ayudarle en «Contraseña».</span>
             </div>
           </div>
         )}
 
         <section className="cu-card">
           <div className="cu-ch">
-            <div><h4>Qué puede hacer</h4><p>Rol: <b>{r?.nombre ?? "—"}</b></p></div>
-            {ed !== "rol" && <button type="button" className="btn-out sm" onClick={() => editar("rol")}>Cambiar rol</button>}
+            <div><h4>Qué puede hacer</h4><p>Rol: <b>{r.nombre}</b></p></div>
+            {ed !== "rol" && roles.length > 0 && <button type="button" className="btn-out sm" onClick={() => editar("rol")}>Cambiar rol</button>}
           </div>
           {ed === "rol" ? (
             <>
@@ -327,7 +364,7 @@ function VerCuenta({ u, roles, solicitudes, onCerrar, claveInicial }: { u: Cuent
                 {roles.map((x) => (
                   <label key={x.id}>
                     <input type="radio" name="cuRolR" checked={rolSel === x.id} onChange={() => setRolSel(x.id)} />
-                    <span><b>{x.nombre}</b><small>{x.descripcion} · {x.permisos.length} de {TODOS.length} permisos</small></span>
+                    <span><b>{x.nombre}</b><small>{[x.descripcion, `${(x.permisos ?? []).length} de ${TODOS.length} permisos`].filter(Boolean).join(" · ")}</small></span>
                   </label>
                 ))}
               </div>
@@ -335,11 +372,12 @@ function VerCuenta({ u, roles, solicitudes, onCerrar, claveInicial }: { u: Cuent
             </>
           ) : (
             <>
-              <p className="cu-desc">{r?.descripcion}</p>
+              {r.descripcion && <p className="cu-desc">{r.descripcion}</p>}
               <div className="cu-can">
-                <div><h5>Puede</h5><ul>{TODOS.filter(([k]) => perms.includes(k as never)).map(([k, l]) => <li key={k} className="si">{IOK}{l}</li>)}</ul></div>
-                {TODOS.some(([k]) => !perms.includes(k as never)) && <div><h5>No puede</h5><ul>{TODOS.filter(([k]) => !perms.includes(k as never)).map(([k, l]) => <li key={k} className="no">{INO}{l}</li>)}</ul></div>}
+                <div><h5>Puede</h5><ul>{TODOS.some(([k]) => perms.includes(k)) ? TODOS.filter(([k]) => perms.includes(k)).map(([k, l]) => <li key={k} className="si">{IOK}{l}</li>) : <li>Nada todavía</li>}</ul></div>
+                {TODOS.some(([k]) => !perms.includes(k)) && <div><h5>No puede</h5><ul>{TODOS.filter(([k]) => !perms.includes(k)).map(([k, l]) => <li key={k} className="no">{INO}{l}</li>)}</ul></div>}
               </div>
+              {r.conocido && <button type="button" className="ms-clear cu-lk" onClick={verRol}>Editar los permisos del rol «{r.nombre}»</button>}
             </>
           )}
         </section>
@@ -386,8 +424,8 @@ function VerCuenta({ u, roles, solicitudes, onCerrar, claveInicial }: { u: Cuent
               <div><dt>Nombre</dt><dd>{u.nombre}</dd></div>
               <div><dt>Correo</dt><dd>{u.correo}</dd></div>
               <div><dt>Teléfono</dt><dd>{u.telefono ? "+56 " + u.telefono : <span className="ms-none">Sin teléfono</span>}</dd></div>
-              <div><dt>Empresa</dt><dd>{c?.nombre}</dd></div>
-              <div><dt>Cuenta creada</dt><dd>{fechaCorta(u.creada)} por {u.creadaPorDmc ? "Grupo DMC" : u.creadaPor}</dd></div>
+              <div><dt>Empresa</dt><dd>{c?.nombre ?? "—"}</dd></div>
+              <div><dt>Cuenta creada</dt><dd>{fechaCorta(u.creada)}{u.creadaPorDmc ? " por Grupo DMC" : u.creadaPor ? ` por ${u.creadaPor}` : ""}</dd></div>
             </dl>
           )}
         </section>
@@ -407,15 +445,19 @@ function VerCuenta({ u, roles, solicitudes, onCerrar, claveInicial }: { u: Cuent
 
         <section className="cu-card">
           <div className="cu-ch"><div><h4>Historial</h4></div></div>
-          <ol className="cu-hist">
-            {u.bitacora
-              .map((b, i) => [b, i] as const)
-              .sort((x, y) => y[0].fecha.localeCompare(x[0].fecha) || y[1] - x[1])
-              .slice(0, 6)
-              .map(([b], i) => (
-                <li key={i}><span>{b.texto}</span><small>{dmy(deTexto(b.fecha))}</small></li>
-              ))}
-          </ol>
+          {(u.bitacora ?? []).length ? (
+            <ol className="cu-hist">
+              {(u.bitacora ?? [])
+                .map((b, i) => [b, i] as const)
+                .sort((x, y) => String(y[0].fecha ?? "").localeCompare(String(x[0].fecha ?? "")) || y[1] - x[1])
+                .slice(0, 6)
+                .map(([b], i) => (
+                  <li key={i}><span>{b.texto}</span><small>{fechaCorta(b.fecha)}</small></li>
+                ))}
+            </ol>
+          ) : (
+            <p className="vs-none">Sin movimientos registrados.</p>
+          )}
         </section>
       </div>
     </PanelLateral>

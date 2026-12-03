@@ -10,6 +10,7 @@ import { paginar, Paginacion } from "@/components/ui/Paginacion";
 import type { EstadoSucursal, Sucursal } from "@/lib/datos/contratos/modulos";
 import { deTexto, diasDesde, dmy, hace, MESES } from "@/lib/datos/reglas/fechas";
 import { nombreLocal, normalizar, plural } from "@/lib/datos/reglas/texto";
+import { useEntradaUrl } from "../useEntradaUrl";
 import { guardarNavVisitas } from "../visitas/navegacion";
 
 // Mis sucursales (prototipo: MSK, msRows, renderMS, msOpen). Las sucursales y
@@ -32,6 +33,8 @@ interface Props {
   puede: { visitas: boolean; tickets: boolean };
   kInicial: string;
   idInicial: string | null;
+  /** Vista cliente del admin: sin «Reportar problema». */
+  soloLectura?: boolean;
 }
 
 /** Días sin visita para considerarla «sin visita reciente». */
@@ -56,7 +59,7 @@ interface Filtros {
 }
 const F0: Filtros = { q: "", k: "", ub: "", reg: "", com: "", marca: "" };
 
-export function MisSucursales({ hoy: hoyTxt, marcasCliente, sucursales, visitas, conGarantia, puede, kInicial, idInicial }: Props) {
+export function MisSucursales({ hoy: hoyTxt, marcasCliente, sucursales, visitas, conGarantia, puede, kInicial, idInicial, soloLectura = false }: Props) {
   const router = useRouter();
   const hoy = useMemo(() => deTexto(hoyTxt), [hoyTxt]);
   const marcas = useMemo(() => [...new Set([...marcasCliente, ...sucursales.map((s) => s.marca)])].sort((a, b) => a.localeCompare(b, "es")), [marcasCliente, sucursales]);
@@ -147,6 +150,10 @@ export function MisSucursales({ hoy: hoyTxt, marcasCliente, sucursales, visitas,
     u.searchParams.delete("k");
     window.history.replaceState(null, "", u.pathname + u.search);
   };
+  // La campana o «Mis cambios» piden otra sucursal (?id=) estando ya en la ruta.
+  useEntradaUrl(["id"], ({ id }) => {
+    if (id && id !== abierta?.id && sucursales.some((s) => s.id === id)) setAbierta({ id, lista: [id] });
+  });
   const abrir = (id: string) => {
     setAbierta({ id, lista: filas.map((s) => s.id) });
     fijarUrl(id);
@@ -311,7 +318,7 @@ export function MisSucursales({ hoy: hoyTxt, marcasCliente, sucursales, visitas,
             hoy={hoy}
             visitas={visitas.filter((v) => v.sucursalId === actual.id).sort((a, b) => b.fecha.localeCompare(a.fecha))}
             conGarantia={conGarantia}
-            puede={puede}
+            puede={{ ...puede, tickets: puede.tickets && !soloLectura }}
             onCerrar={cerrar}
             anterior={{ onClick: () => mover(-1), deshabilitado: iActual <= 0, etiqueta: "Sucursal anterior" }}
             siguiente={{ onClick: () => mover(1), deshabilitado: iActual < 0 || iActual >= (abierta?.lista.length ?? 0) - 1, etiqueta: "Sucursal siguiente" }}

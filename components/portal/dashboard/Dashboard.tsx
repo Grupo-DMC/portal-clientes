@@ -24,6 +24,7 @@ export interface SucursalDash {
 
 interface Props {
   hoy: string;
+  /** Línea sobre el nombre: «Hola, Sofía» para la cuenta del cliente; «Portal de Puma» en la vista cliente del admin. */
   saludo: string;
   cliente: { nombre: string; razonSocial: string; rut: string; logo: string | null; marcas: string[] } | null;
   sucursales: SucursalDash[];
@@ -172,7 +173,7 @@ export function Dashboard({ hoy: hoyTxt, saludo, cliente, sucursales, visitas, g
             {cliente?.logo ? <img src={cliente.logo} alt={`Logo de ${cliente.nombre}`} /> : iniciales(cliente?.nombre ?? "").slice(0, 2)}
           </div>
           <div style={{ minWidth: 0 }}>
-            <div className="pc-hi">Hola, {saludo}</div>
+            <div className="pc-hi">{saludo}</div>
             <h2 className="pc-name">{cliente?.nombre}</h2>
             <div className="pc-legal">
               <b>{cliente?.razonSocial}</b>

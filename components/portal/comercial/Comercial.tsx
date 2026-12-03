@@ -14,6 +14,7 @@ import { deTexto, DIA_MS, dmy, hhmm } from "@/lib/datos/reglas/fechas";
 import { normalizar, plural } from "@/lib/datos/reglas/texto";
 import { avDia, clp, descargarIcs, descargarTexto, diasHasta, num, type SucursalMini } from "../comun";
 import { conFecha, folioVisible, tieneFolio } from "../datosSeguros";
+import { useEntradaUrl } from "../useEntradaUrl";
 
 // Cotizaciones y despachos (prototipo: data-view="cotizaciones"). El cliente ve
 // las cotizaciones que DMC emite para su empresa y las responde (aprobar,
@@ -82,10 +83,17 @@ export function Comercial({ cotizaciones: todasCot, despachos: todosDesp, trabaj
   const [cli, setCli] = useState("");
   const [ab, setAb] = useState<Abierto | null>(() => (abrirInicial && todasCot.some((c) => c.folio === abrirInicial) ? { t: "cot", id: abrirInicial, modo: null } : null));
   const tabs = useRef<HTMLDivElement>(null);
+  // La campana o «Mis cambios» piden otra cotización (?folio=) estando ya en la ruta.
+  useEntradaUrl(["folio"], ({ folio }) => {
+    if (folio && todasCot.some((c) => c.folio === folio)) setAb({ t: "cot", id: folio, modo: null });
+  });
   useEffect(() => {
     // Quita ?folio= de la URL sin volver a pedir la página (un router.replace remontaría la pantalla y cerraría el detalle).
-    if (abrirInicial) window.history.replaceState(window.history.state, "", base + "/cotizaciones");
-  }, [abrirInicial, base]);
+    const u = new URL(window.location.href);
+    if (!u.searchParams.has("folio")) return;
+    u.searchParams.delete("folio");
+    window.history.replaceState(window.history.state, "", u.pathname + u.search);
+  });
   // Admin: filtro por cliente (las listas, los indicadores y los conteos lo respetan).
   const cotizaciones = cli ? todasCot.filter((c) => c.clienteId === cli) : todasCot;
   const despachos = cli ? todosDesp.filter((x) => x.clienteId === cli) : todosDesp;
@@ -375,9 +383,12 @@ export function Comercial({ cotizaciones: todasCot, despachos: todosDesp, trabaj
         etiqueta="Resumen comercial"
         clase="qd-kpis"
         onElegir={(k) => {
-          const m = k ? MAPA[k] : null;
-          setTab(m ? m[0] : tab);
-          setF(m ? m[1] : "");
+          // Tocar de nuevo el indicador activo lo deja activo (prototipo: data-qdk siempre fija pestaña y filtro).
+          const m = MAPA[k ?? kpiActivo ?? ""];
+          if (m) {
+            setTab(m[0]);
+            setF(m[1]);
+          }
           setTimeout(() => tabs.current?.scrollIntoView({ block: "nearest" }), 0);
         }}
       />

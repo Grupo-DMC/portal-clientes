@@ -83,7 +83,8 @@ function trabajoDto(x: Crudo): Trabajo {
     tecnico: persona(x.tec) ?? { id: "", nombre: "" },
     apoyo: persona(x.ay),
     estado: x.estado,
-    pedido: x.pedido && typeof x.pedido === "object" ? { fecha: x.pedido.fecha ?? "", motivo: x.pedido.motivo ?? "" } : null,
+    // TP_OTROS trae el pedido como texto plano (solo el motivo).
+    pedido: x.pedido && typeof x.pedido === "object" ? { fecha: x.pedido.fecha ?? "", motivo: x.pedido.motivo ?? "" } : typeof x.pedido === "string" && x.pedido.trim() ? { fecha: "", motivo: x.pedido.trim() } : null,
     ticketId: ticket,
   };
 }
@@ -435,7 +436,7 @@ export function reposClienteDemo(aux: Aux): Pick<Repos, "tickets" | "trabajos" |
           const unaOk = u.alcance.t === "sucursales" && u.alcance.v.length === 1 && !ocupada(ctx, u.rol, u.alcance.v[0], u);
           if (alc === "todo") u.alcance = { t: "todo", v: [] };
           else if ((alc === "una" && !unaOk) || (alc === "varias" && u.alcance.t === "todo")) return { ok: true, datos: { aviso: alc === "una" ? "Ahora elige su tienda" : "Ahora elige sus tiendas" } };
-          return { ok: true, datos: { aviso: "Tipo de cuenta cambiado" } };
+          return { ok: true, datos: { aviso: "Tipo de cuenta actualizado" } };
         }
         if ("alcance" in cambios) {
           const a = cambios.alcance;
@@ -450,6 +451,9 @@ export function reposClienteDemo(aux: Aux): Pick<Repos, "tickets" | "trabajos" |
             const otra = ocupada(ctx, u.rol, v[0], u);
             if (otra) return fallo(`Esa tienda ya tiene ${u.rol === "r-local" ? "cuenta de local" : "jefe de tienda"}: ${otra.usuario || otra.nombre}.`);
           }
+          // Sin cambios no hay Historial ni aviso (prototipo: compara antes de guardar).
+          const mismo = (x: string[], y: string[]) => x.length === y.length && [...x].sort().join("|") === [...y].sort().join("|");
+          if (u.alcance.t === a.t && mismo(u.alcance.v ?? [], v)) return { ok: true, datos: {} };
           u.alcance = { t: a.t, v };
           bitYo(ctx, u, "cambió las tiendas que ve");
           return { ok: true, datos: { aviso: "Tiendas actualizadas" } };
@@ -468,10 +472,12 @@ export function reposClienteDemo(aux: Aux): Pick<Repos, "tickets" | "trabajos" |
         else if ((d().CUENTAS_P as Crudo[]).some((z) => z !== u && z.correo === correo)) campos.correo = "Ese correo ya tiene una cuenta en el portal.";
         if (tel && tel.length !== 9) campos.telefono = "Debe tener 9 dígitos.";
         if (Object.keys(campos).length) return fallo("Revisa los datos marcados.", campos);
+        const telNuevo = tel ? telFormato(tel) : "";
+        if ((loc ? usuario === (u.usuario ?? "") : nombre === u.nombre) && correo === u.correo && telNuevo === (u.tel ?? "")) return { ok: true, datos: {} };
         if (loc) u.usuario = usuario;
         else u.nombre = nombre;
         u.correo = correo;
-        u.tel = tel ? telFormato(tel) : "";
+        u.tel = telNuevo;
         bitYo(ctx, u, "editó los datos de la cuenta");
         return { ok: true, datos: { aviso: "Datos guardados" } };
       },

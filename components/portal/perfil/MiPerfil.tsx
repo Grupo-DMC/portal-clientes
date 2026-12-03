@@ -116,7 +116,24 @@ export function MiPerfil({ perfil, cliente, sesiones, soloLectura }: Props) {
     toast("Contraseña actualizada");
   };
 
-  const activos = AVISOS.filter((o) => perfil.avisos[o.k]).length;
+  // Avisos por correo: el interruptor cambia al tiro (optimista) y queda bloqueado mientras se guarda; si falla, vuelve atrás.
+  const [avisoLocal, setAvisoLocal] = useState<Record<string, boolean>>({});
+  const [guardandoAviso, setGuardandoAviso] = useState<Record<string, boolean>>({});
+  const avisoOn = (k: string) => avisoLocal[k] ?? !!perfil.avisos[k];
+  const cambiarAviso = async (k: string, on: boolean) => {
+    setAvisoLocal((x) => ({ ...x, [k]: on }));
+    setGuardandoAviso((x) => ({ ...x, [k]: true }));
+    const r = await guardarAviso(k, on);
+    setGuardandoAviso((x) => ({ ...x, [k]: false }));
+    // Con éxito la página ya trae el valor guardado; si falla, el interruptor vuelve a como estaba.
+    setAvisoLocal((x) => {
+      const y = { ...x };
+      delete y[k];
+      return y;
+    });
+    toast(r.ok ? "Preferencia guardada" : r.error);
+  };
+  const activos = AVISOS.filter((o) => avisoOn(o.k)).length;
   const otras = sesiones.filter((s) => !s.actual).length;
 
   return (
@@ -229,12 +246,10 @@ export function MiPerfil({ perfil, cliente, sesiones, soloLectura }: Props) {
                   <span className="switch">
                     <input
                       type="checkbox"
-                      checked={!!perfil.avisos[o.k]}
-                      disabled={soloLectura}
-                      onChange={async (e) => {
-                        const r = await guardarAviso(o.k, e.target.checked);
-                        toast(r.ok ? "Preferencia guardada" : r.error);
-                      }}
+                      checked={avisoOn(o.k)}
+                      disabled={soloLectura || !!guardandoAviso[o.k]}
+                      aria-busy={!!guardandoAviso[o.k]}
+                      onChange={(e) => cambiarAviso(o.k, e.target.checked)}
                     />
                     <i />
                   </span>

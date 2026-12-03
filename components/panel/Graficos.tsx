@@ -7,8 +7,20 @@ import { fmt } from "./comun";
 // Gráficos de la vista de administración, en SVG propio como el prototipo
 // (admLine, lineChart, donutSVG, .ad-hb y .ad-stack).
 
+const num = (n: unknown) => (typeof n === "number" && Number.isFinite(n) ? n : 0);
+
+/** Estado vacío de un gráfico: sin datos (series vacías o todo en cero) no se dibuja nada roto. */
+export function GraficoVacio({ titulo = "Sin datos todavía", texto }: { titulo?: string; texto?: string }) {
+  return (
+    <div className="ms-empty" style={{ padding: "32px 12px" }}>
+      <b>{titulo}</b>
+      {texto}
+    </div>
+  );
+}
+
 const nice = (n: number) => [1, 2, 4, 5, 10, 20, 25, 50, 100, 200, 250, 500].find((x) => x >= n) ?? Math.ceil(n / 500) * 500;
-const mayus = (s: string) => s[0].toUpperCase() + s.slice(1);
+const mayus = (s: string) => (s ? s[0].toUpperCase() + s.slice(1) : "");
 
 function useAncho<T extends HTMLElement>() {
   const ref = useRef<T>(null);
@@ -37,7 +49,14 @@ function useAncho<T extends HTMLElement>() {
  * (punteado) y el valor del mes en curso. `nombres` son los nombres largos para
  * el tooltip («noviembre»).
  */
-export function LineaMeses({ etiquetas, nombres, valores, cur, alto = 200, etiqueta }: { etiquetas: string[]; nombres?: string[]; valores: number[]; cur: number; alto?: number; etiqueta: string }) {
+export function LineaMeses({ etiquetas, nombres, valores, cur: curIn, alto = 200, etiqueta, vacio }: { etiquetas: string[]; nombres?: string[]; valores: number[]; cur: number; alto?: number; etiqueta: string; vacio?: { titulo?: string; texto?: string } }) {
+  const n = Math.min(etiquetas.length, valores.length);
+  const cur = Math.max(0, Math.min(Number.isFinite(curIn) ? curIn : n - 1, n - 1));
+  if (n < 2 || !valores.slice(0, cur + 1).some((v) => num(v) > 0)) return <GraficoVacio titulo={vacio?.titulo ?? "Sin visitas registradas"} texto={vacio?.texto ?? "Cuando haya visitas, verás aquí su evolución por mes."} />;
+  return <LineaDibujo etiquetas={etiquetas.slice(0, n)} nombres={nombres} valores={valores.slice(0, n).map(num)} cur={cur} alto={alto} etiqueta={etiqueta} />;
+}
+
+function LineaDibujo({ etiquetas, nombres, valores, cur, alto, etiqueta }: { etiquetas: string[]; nombres?: string[]; valores: number[]; cur: number; alto: number; etiqueta: string }) {
   const [ref, ancho] = useAncho<HTMLDivElement>();
   const [activo, setActivo] = useState<number | null>(null);
   const W = Math.max(260, ancho ?? 0);
@@ -56,7 +75,7 @@ export function LineaMeses({ etiquetas, nombres, valores, cur, alto = 200, etiqu
   const F = { fontFamily: "Figtree,sans-serif" };
   const ticks: number[] = [];
   for (let t = 0; t <= top; t += tick) ticks.push(t);
-  const nom = (i: number) => mayus(nombres?.[i] ?? etiquetas[i]);
+  const nom = (i: number) => mayus(nombres?.[i] ?? etiquetas[i] ?? "");
   return (
     <div className="pc-plot" ref={ref} style={ancho == null ? { height: H } : undefined}>
       <div className={"pc-tip" + (activo != null ? " on" : "")} style={activo != null ? { left: Math.min(W - 60, Math.max(60, x(activo))), top: y(vs[activo]) } : undefined} aria-hidden="true">
@@ -72,7 +91,7 @@ export function LineaMeses({ etiquetas, nombres, valores, cur, alto = 200, etiqu
           ))}
           {etiquetas.map((m, i) => (
             <text key={i} x={x(i)} y={H - 4} textAnchor="middle" fontSize="11" style={F} fontWeight={i === cur ? 700 : undefined} fill={i === cur ? "var(--purple)" : i > cur ? "#C9C0CF" : "var(--grey)"}>
-              {angosto ? m[0].toUpperCase() : mayus(m)}
+              {angosto ? (m[0] ?? "").toUpperCase() : mayus(m)}
             </text>
           ))}
           <path d={`${linea} L${x(cur)} ${y0} L${x(0)} ${y0} Z`} fill="var(--purple)" fillOpacity=".07" />
@@ -120,8 +139,11 @@ export interface SegDona {
 }
 
 /** Dona con leyenda; pasar sobre un ítem resalta su arco (prototipo: donutSVG + .pc-dn.hi). */
-export function Dona({ segs, total, centro, etiquetaCentro, tam = 156 }: { segs: SegDona[]; total: number; centro: string | number; etiquetaCentro: string; tam?: number }) {
+export function Dona({ segs: segsIn, total: totalIn, centro, etiquetaCentro, tam = 156, vacio }: { segs: SegDona[]; total: number; centro: string | number; etiquetaCentro: string; tam?: number; vacio?: { titulo?: string; texto?: string } }) {
   const [res, setRes] = useState<number | null>(null);
+  const segs = segsIn.map((sg) => ({ ...sg, n: num(sg.n) })).filter((sg) => sg.n > 0);
+  const total = num(totalIn);
+  if (!segs.length || total <= 0) return <GraficoVacio titulo={vacio?.titulo} texto={vacio?.texto} />;
   const R = tam * 0.42, Wd = tam * 0.136, c = tam / 2, gap = segs.length > 1 ? 0.035 : 0;
   const pt = (a: number) => [c + R * Math.sin(a), c - R * Math.cos(a)] as const;
   let a0 = 0;
@@ -175,7 +197,9 @@ export function Dona({ segs, total, centro, etiquetaCentro, tam = 156 }: { segs:
 }
 
 /** Barras horizontales (.ad-hb): nombre, barra, valor y porcentaje. */
-export function BarrasH({ filas, total }: { filas: { nombre: string; n: number; otro?: boolean }[]; total: number }) {
+export function BarrasH({ filas: filasIn, total, vacio }: { filas: { nombre: string; n: number; otro?: boolean }[]; total: number; vacio?: { titulo?: string; texto?: string } }) {
+  const filas = filasIn.map((f) => ({ ...f, n: num(f.n) }));
+  if (!filas.some((f) => f.n > 0)) return <GraficoVacio titulo={vacio?.titulo} texto={vacio?.texto} />;
   const max = Math.max(1, ...filas.filter((f) => !f.otro).map((f) => f.n));
   return (
     <ol className="ad-hb">
@@ -184,7 +208,7 @@ export function BarrasH({ filas, total }: { filas: { nombre: string; n: number; 
           <span className="n">{f.nombre}</span>
           <span className="bar"><i style={{ width: `${((Math.min(f.n, max) / max) * 100).toFixed(1)}%` }} /></span>
           <b>{f.n}</b>
-          <span className="p">{Math.round((f.n / Math.max(1, total)) * 100)}%</span>
+          <span className="p">{Math.round((f.n / Math.max(1, num(total))) * 100)}%</span>
         </li>
       ))}
     </ol>
@@ -192,8 +216,10 @@ export function BarrasH({ filas, total }: { filas: { nombre: string; n: number; 
 }
 
 /** Barra apilada con su leyenda (.ad-stack + .ad-sl). */
-export function Apilada({ tramos, etiqueta }: { tramos: [string, number, string][]; etiqueta: string }) {
+export function Apilada({ tramos: tramosIn, etiqueta, vacio }: { tramos: [string, number, string][]; etiqueta: string; vacio?: { titulo?: string; texto?: string } }) {
+  const tramos = tramosIn.map(([l, n, c]): [string, number, string] => [l, num(n), c]);
   const tot = tramos.reduce((a, t) => a + t[1], 0);
+  if (!tot) return <GraficoVacio titulo={vacio?.titulo} texto={vacio?.texto} />;
   return (
     <>
       <div className="ad-stack" role="img" aria-label={`${etiqueta}: ${tramos.map(([l, n]) => `${l} ${n}`).join(", ")}`}>

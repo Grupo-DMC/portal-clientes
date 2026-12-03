@@ -11,7 +11,7 @@ import { PanelLateral } from "@/components/ui/PanelLateral";
 import { useToast } from "@/components/ui/Toast";
 import type { MallAdm } from "@/lib/datos/contratos/modulos";
 import { normalizar, plural } from "@/lib/datos/reglas/texto";
-import { AvatarCliente, cmp, descargarCsv, fechaCorta, MenuMall, PillMall, PillSucursal, ProblemasPill, useAdmin } from "../comun";
+import { AvatarCliente, cmp, descargarCsv, fechaCorta, fechaDe, MenuMall, PillMall, PillSucursal, ProblemasPill, useAdmin } from "../comun";
 
 // Malls (prototipo: data-view="adm-malls", renderML y mlSheet): KPIs, buscador
 // por mall, dirección o comuna, filtros (región, comuna y estado), orden, chips,
@@ -46,7 +46,7 @@ export function Malls({ idInicial }: { idInicial: string | null }) {
   const kf = kpis.find((k) => k.clave === f.k);
   const q = normalizar(f.q.trim());
   const filas = malls
-    .filter((m) => (!kf || kf.f(m)) && (!f.reg || m.region === f.reg) && (!f.com || m.comuna === f.com) && (!f.est || m.estado === f.est) && (!q || normalizar([m.nombre, m.direccion, m.comuna, m.region, ...m.alias].join(" ")).includes(q)))
+    .filter((m) => (!kf || kf.f(m)) && (!f.reg || m.region === f.reg) && (!f.com || m.comuna === f.com) && (!f.est || m.estado === f.est) && (!q || normalizar([m.nombre, m.direccion, m.comuna, m.region, ...(m.alias ?? [])].join(" ")).includes(q)))
     .sort((x, y) => {
       const [k, dd] = f.orden.split(":");
       const dir = Number(dd);
@@ -143,7 +143,7 @@ export function Malls({ idInicial }: { idInicial: string | null }) {
             tarjeta={(m) => (
               <>
                 <div className="ms-cd-h">
-                  <div><b>{m.nombre}</b><small>{m.comuna}, {m.region}</small></div>
+                  <div><b>{m.nombre}</b><small>{[m.comuna, m.region && m.region !== "—" ? m.region : ""].filter(Boolean).join(", ")}</small></div>
                   <span className="ed-r"><PillMall m={m} />{menu(m)}</span>
                 </div>
                 <div className="ms-cd-m">
@@ -155,7 +155,7 @@ export function Malls({ idInicial }: { idInicial: string | null }) {
             )}
           />
         ) : (
-          <EstadoVacio titulo="No hay malls con esos criterios" onLimpiar={limpiar} />
+          malls.length ? <EstadoVacio titulo="No hay malls con esos criterios" onLimpiar={limpiar} /> : <EstadoVacio titulo="Aún no hay malls">Crea el primero con «+ Nuevo mall».</EstadoVacio>
         )}
         <Paginacion total={filas.length} pagina={pg.pagina} porPagina={f.por} onPagina={(p) => cambia({ pagina: p }, false)} onPorPagina={(n) => cambia({ por: n })} />
       </section>
@@ -194,7 +194,7 @@ function PanelMall({ m, lista, onMover, onCerrar }: { m: MallAdm; lista: string[
       abierto
       onCerrar={onCerrar}
       titulo={<>{m.nombre}<PillMall m={m} /></>}
-      subtitulo={`${m.direccion ? m.direccion + " · " : ""}${m.comuna}, ${m.region}`}
+      subtitulo={[m.direccion, [m.comuna, m.region && m.region !== "—" ? m.region : ""].filter(Boolean).join(", ")].filter(Boolean).join(" · ")}
       etiquetaCerrar="Cerrar detalle"
       anterior={{ onClick: () => onMover(lista[i - 1]), deshabilitado: i <= 0, etiqueta: "Mall anterior" }}
       siguiente={{ onClick: () => onMover(lista[i + 1]), deshabilitado: i < 0 || i >= lista.length - 1, etiqueta: "Mall siguiente" }}
@@ -221,7 +221,7 @@ function PanelMall({ m, lista, onMover, onCerrar }: { m: MallAdm; lista: string[
             return (
               <button key={c.id} type="button" className="ml-li" onClick={() => { onCerrar(); router.push(`/panel/clientes/${c.id}`); }}>
                 <AvatarCliente c={c} />
-                <span><b>{c.nombre}</b>{(mk.length > 1 || mk[0] !== c.nombre) && <small>{mk.join(", ")}</small>}</span>
+                <span><b>{c.nombre}</b>{mk.filter(Boolean).length > 0 && (mk.length > 1 || mk[0] !== c.nombre) && <small>{mk.filter(Boolean).join(", ")}</small>}</span>
                 <span className="n">{ss.length} {plural(ss.length, "local", "locales")}</span>
               </button>
             );
@@ -232,19 +232,20 @@ function PanelMall({ m, lista, onMover, onCerrar }: { m: MallAdm; lista: string[
       </section>
       {orden.length > 0 && (
         <section className="vs-sec">
-          <h3><i>2</i>Sus tiendas<em>{conPb.length ? `${conPb.length} con problemas` : orden.length}</em></h3>
+          <h3><i>2</i>Sucursales<em>{orden.length}</em></h3>
           {orden.map((s) => {
-            const c = a.cli(s.clienteId)!;
+            const c = a.cli(s.clienteId);
             return (
               <button key={s.id} type="button" className="ml-li" onClick={() => a.verSucursal(s.id, orden.map((x) => x.id))}>
-                <AvatarCliente c={c} />
-                <span><b>{c.nombre}{c.marcas.length > 1 ? " · " + s.marca : ""}</b><small>{s.ultimaVisita ? "Última visita " + fechaCorta(s.ultimaVisita) : "Sin visitas"}{s.codigo ? " · " + s.codigo : ""}</small></span>
+                <AvatarCliente c={c ?? { nombre: s.nombre, logo: null }} />
+                <span><b>{c ? c.nombre + ((c.marcas ?? []).length > 1 ? " · " + s.marca : "") : s.nombre}</b><small>{fechaDe(s.ultimaVisita) ? "Última visita " + fechaCorta(s.ultimaVisita) : "Sin visitas"}{s.codigo ? " · " + s.codigo : ""}</small></span>
                 {s.problemas.length ? <span className="as-pb">{s.problemas.length}</span> : <PillSucursal s={s} />}
               </button>
             );
           })}
           {conPb.length > 0 && (
-            <button type="button" className="ad-more" onClick={() => ir(`/panel/problemas?mall=${m.id}`)}>Ver en «Tiendas con problemas»</button>
+            // «Tiendas con problemas» filtrada por este mall (/panel/problemas?mall=).
+            <button type="button" className="ad-more" onClick={() => { onCerrar(); ir(`/panel/problemas?mall=${encodeURIComponent(m.id)}`); }}>Ver en «Tiendas con problemas» ({conPb.length})</button>
           )}
         </section>
       )}
@@ -252,10 +253,10 @@ function PanelMall({ m, lista, onMover, onCerrar }: { m: MallAdm; lista: string[
         <h3><i>{orden.length ? 3 : 2}</i>Ubicación</h3>
         <dl className="ms-dl">
           <div><dt>Dirección</dt><dd>{m.direccion ?? <span className="ms-dash">Sin dirección registrada</span>}</dd></div>
-          <div><dt>Comuna</dt><dd>{m.comuna}</dd></div>
-          <div><dt>Región</dt><dd>{m.region}</dd></div>
+          <div><dt>Comuna</dt><dd>{m.comuna || "—"}</dd></div>
+          <div><dt>Región</dt><dd>{m.region || "—"}</dd></div>
         </dl>
-        {m.alias.length > 0 && <p className="ml-merge">También aparece escrito como: <b>{m.alias.join(", ")}</b>. Se unió aquí para no duplicar el mall.</p>}
+        {(m.alias ?? []).length > 0 && <p className="ml-merge">También aparece escrito como: <b>{m.alias.join(", ")}</b>. Se unió aquí para no duplicar el mall.</p>}
       </section>
     </PanelLateral>
   );

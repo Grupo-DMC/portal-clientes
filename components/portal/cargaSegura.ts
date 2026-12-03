@@ -1,16 +1,16 @@
 import "server-only";
 import { getRepos, ahoraTickets } from "@/lib/datos";
 import type { Contexto } from "@/lib/datos/contratos/comun";
-import type { Cotizacion, Despacho, Trabajo } from "@/lib/datos/contratos/modulos";
+import type { Cotizacion, Despacho, Ticket, Trabajo } from "@/lib/datos/contratos/modulos";
 import { nombreLocal } from "@/lib/datos/reglas/texto";
 import { log } from "@/lib/log";
 import { ErrorDePrueba, esperar, type ModoPrueba } from "@/lib/server/prueba";
 import type { SucursalMini } from "./comun";
-import { normalizarCotizaciones, normalizarDespachos, normalizarTrabajos } from "./datosSeguros";
+import { normalizarCotizaciones, normalizarDespachos, normalizarTickets, normalizarTrabajos } from "./datosSeguros";
 import { sucursalesMini } from "./servidor";
 
-// Carga a prueba de fallas de Trabajos planificados y de Cotizaciones y
-// despachos (cliente y admin). Lo principal (la lista) decide: si falla, la
+// Carga a prueba de fallas de Tickets (cliente), Trabajos planificados y de
+// Cotizaciones y despachos (cliente y admin). Lo principal (la lista) decide: si falla, la
 // página muestra «No pudimos cargar los datos» con «Reintentar». Lo accesorio
 // (sucursales, visitas, nombre del cliente) cae a vacío sin romper nada. Una
 // respuesta vacía, null o un 404 es una lista vacía, no un error.
@@ -66,6 +66,49 @@ const danarCotizaciones = (L: Cotizacion[]) =>
   ]);
 const danarDespachos = (L: Despacho[]) =>
   danar(L, [{ estado: "perdido" }, { fecha: "mañana", franja: undefined }, { sucursalId: null, items: null }, { id: "", cotizacion: "" }]);
+
+const danarTickets = (L: Ticket[]) =>
+  danar(L, [
+    { estado: "en_espera", prioridad: "urgente" },
+    { tecnico: null, estado: "asignado" },
+    { equipo: null },
+    { creado: "fecha-mala", movimientos: null },
+    { tipos: null, contacto: null, id: "" },
+    { tecnico: null, estado: "visita", equipo: { modelo: "", ubicacion: "", serie: null } },
+  ]);
+
+// ── Tickets ─────────────────────────────────────────────────────────────────
+export interface DatosTickets {
+  tickets: Ticket[];
+  sucursales: SucursalMini[];
+  contactos: Record<string, { nombre: string; telefono: string }>;
+  ahora: string;
+}
+
+export async function cargarTickets(ctx: Contexto, mock: ModoPrueba | null): Promise<Carga<DatosTickets>> {
+  const repos = getRepos();
+  if (mock === "lento") await esperar(2500);
+  try {
+    const crudos = await principal("tickets", ctx, async () => {
+      if (mock === "error") throw new ErrorDePrueba();
+      if (mock === "vacio") return null;
+      // API: GET /portal/tickets
+      const L = await repos.tickets.listarTickets(ctx);
+      return mock === "incompleto" ? danarTickets(L) : L;
+    }, [] as unknown);
+    const [sucursales, contactos, ahora] = await Promise.all([
+      accesorio("sucursales", ctx, () => sucursalesMini(ctx), []),
+      accesorio("contactos", ctx, async () => {
+        const c = await repos.tickets.contactosSugeridos(ctx);
+        return c && typeof c === "object" ? c : {};
+      }, {} as Record<string, { nombre: string; telefono: string }>),
+      ahoraTickets(),
+    ]);
+    return { ok: true, tickets: normalizarTickets(crudos), sucursales, contactos, ahora };
+  } catch {
+    return { ok: false };
+  }
+}
 
 // ── Trabajos planificados ───────────────────────────────────────────────────
 export interface DatosTrabajos {

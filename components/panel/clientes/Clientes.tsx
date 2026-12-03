@@ -10,7 +10,7 @@ import { useToast } from "@/components/ui/Toast";
 import type { ClienteAdm } from "@/lib/datos/contratos/modulos";
 import { dmy } from "@/lib/datos/reglas/fechas";
 import { normalizar, plural } from "@/lib/datos/reglas/texto";
-import { AvatarCliente, cmp, descargarCsv, diasDesde, fechaCorta, MarcaPrueba, MenuCliente, PillCliente, SIN_VISITA, UltimaVisita, useAdmin } from "../comun";
+import { AvatarCliente, cmp, descargarCsv, diasDesde, fechaCorta, fechaDe, MarcaPrueba, MenuCliente, PillCliente, SIN_VISITA, UltimaVisita, useAdmin } from "../comun";
 
 // Clientes (prototipo: data-view="adm-clientes", renderCL): KPIs que filtran,
 // buscador por nombre, razón social o RUT, filtros (estado y cantidad de
@@ -56,7 +56,7 @@ export function Clientes() {
   const q = normalizar(f.q.trim());
   const qr = q.replace(/[.\-\s]/g, "");
   const filas = clientes
-    .filter((c) => (!kf || kf.f(c)) && (!f.est || c.estado === f.est) && tamOk(c, f.tam) && (!q || normalizar([c.nombre, c.razonSocial, ...c.marcas].join(" ")).includes(q) || (!!qr && c.rut.replace(/[.\-]/g, "").toLowerCase().includes(qr))))
+    .filter((c) => (!kf || kf.f(c)) && (!f.est || c.estado === f.est) && tamOk(c, f.tam) && (!q || normalizar([c.nombre, c.razonSocial, ...(c.marcas ?? [])].join(" ")).includes(q) || (!!qr && String(c.rut ?? "").replace(/[.\-]/g, "").toLowerCase().includes(qr))))
     .sort((x, y) => {
       const [k, dd] = f.orden.split(":");
       const dir = Number(dd);
@@ -79,7 +79,7 @@ export function Clientes() {
   ];
   const limpiar = () => cambia({ k: "", q: "", est: "", tam: "" });
   const abrir = (c: ClienteAdm) => router.push(`/panel/clientes/${c.id}`);
-  const ultOld = (c: ClienteAdm) => !!c.ultimaVisita && diasDesde(c.ultimaVisita, hoy) > SIN_VISITA;
+  const ultOld = (c: ClienteAdm) => diasDesde(c.ultimaVisita, hoy) > SIN_VISITA;
   const menu = (c: ClienteAdm) => (
     // El menú ⋯ no abre la fila.
     <span onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
@@ -90,7 +90,7 @@ export function Clientes() {
     descargarCsv(
       `clientes-${dmy(new Date()).replace(/\//g, "-")}.csv`,
       ["Cliente", "Razón social", "RUT", "Marcas", "Sucursales", "Cuentas portal", `Visitas ${anio}`, "Última visita", "Estado"],
-      filas.map((c) => [c.nombre, c.razonSocial, c.rut, c.marcas.length, c.sucursales, c.cuentas, c.visitasAnio, c.ultimaVisita ? fechaCorta(c.ultimaVisita) : "", c.estado]),
+      filas.map((c) => [c.nombre, c.razonSocial, c.rut, (c.marcas ?? []).length, c.sucursales, c.cuentas, c.visitasAnio, fechaDe(c.ultimaVisita) ? fechaCorta(c.ultimaVisita) : "", c.estado]),
       toast
     ); // API: GET /admin/clientes.csv (con muchos clientes conviene generarlo en el servidor)
 
@@ -127,13 +127,13 @@ export function Clientes() {
             filas={pg.visibles}
             clave={(c) => c.id}
             onAbrir={abrir}
-            etiquetaFila={(c) => `Ver ficha de ${c.nombre}`}
+            etiquetaFila={(c) => `Ver detalle de ${c.nombre}`}
             claseTabla="cl-tbl"
             flecha={false}
             columnas={[
               { encabezado: "Cliente", celda: (c) => <div className="cl-cell"><AvatarCliente c={c} /><div><b>{c.nombre}{c.prueba && <MarcaPrueba />}</b><small>{c.razonSocial}</small></div></div> },
               { encabezado: "RUT", clase: "c-rut cl-rut", celda: (c) => c.rut },
-              { encabezado: "Sucursales", celda: (c) => <div className="cl-suc"><b>{c.sucursales}</b><span className="bar"><i style={{ width: `${((c.sucursales / maxS) * 100).toFixed(1)}%` }} /></span><small>{c.marcas.length} {plural(c.marcas.length, "marca", "marcas")}{c.planCalibracion ? " · en plan de calibración" : ""}</small></div> },
+              { encabezado: "Sucursales", celda: (c) => <div className="cl-suc"><b>{c.sucursales}</b><span className="bar"><i style={{ width: `${((c.sucursales / maxS) * 100).toFixed(1)}%` }} /></span><small>{(c.marcas ?? []).length} {plural((c.marcas ?? []).length, "marca", "marcas")}{c.planCalibracion ? " · en plan de calibración" : ""}</small></div> },
               { encabezado: "Portal", celda: (c) => <Cuentas n={c.cuentas} /> },
               { encabezado: `Visitas ${anio}`, clase: "num", celda: (c) => <b>{c.visitasAnio}</b> },
               { encabezado: "Última visita", celda: (c) => <UltimaVisita iso={c.ultimaVisita} hoy={hoy} /> },
@@ -149,13 +149,13 @@ export function Clientes() {
                 <div className="ms-cd-m">
                   <div><span>Sucursales</span><b>{c.sucursales}</b></div>
                   <div><span>Visitas {anio}</span><b>{c.visitasAnio}</b></div>
-                  <div><span>Última visita</span><b className={ultOld(c) ? "ms-old" : undefined}>{c.ultimaVisita ? fechaCorta(c.ultimaVisita) : <span className="ms-dash">—</span>}</b></div>
+                  <div><span>Última visita</span><b className={ultOld(c) ? "ms-old" : undefined}>{fechaDe(c.ultimaVisita) ? fechaCorta(c.ultimaVisita) : <span className="ms-dash">—</span>}</b></div>
                 </div>
               </>
             )}
           />
         ) : (
-          <EstadoVacio titulo="No hay clientes con esos criterios" onLimpiar={limpiar} />
+          clientes.length ? <EstadoVacio titulo="No hay clientes con esos criterios" onLimpiar={limpiar} /> : <EstadoVacio titulo="Aún no hay clientes">Crea el primero con «+ Nuevo cliente».</EstadoVacio>
         )}
         <Paginacion total={filas.length} pagina={pg.pagina} porPagina={f.por} onPagina={(p) => cambia({ pagina: p }, false)} onPorPagina={(n) => cambia({ por: n })} />
       </section>

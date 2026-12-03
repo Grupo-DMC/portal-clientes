@@ -104,9 +104,18 @@ export function useCampana(modo: ModoNotif, inicial: number): Campana {
   const [cargada, setCargada] = useState(false);
   const pedido = useRef(0);
   const conocidos = useRef<Set<string> | null>(null);
+  // Número del servidor con el que se pidió la última lista. Si el servidor manda otro
+  // (p. ej. tras router.refresh() después de una acción), la lista quedó vieja: mientras
+  // llega la nueva, el botón muestra el número del servidor.
+  const inicialActual = useRef(inicial);
+  const [cargadaCon, setCargadaCon] = useState<number | null>(null);
+  useEffect(() => {
+    inicialActual.current = inicial;
+  }, [inicial]);
 
   const recargar = useCallback(async () => {
     const n = ++pedido.current;
+    const con = inicialActual.current;
     const ctrl = new AbortController();
     const t = setTimeout(() => ctrl.abort(), 10000);
     let nueva: Notificacion[] = [];
@@ -135,6 +144,7 @@ export function useCampana(modo: ModoNotif, inicial: number): Campana {
     setPrefs(pf);
     setLista(nueva);
     setCargada(true);
+    setCargadaCon(con);
     // Avisos nuevos desde la última carga: aviso del navegador y sonido (prototipo: «Avisar»).
     const antes = conocidos.current;
     conocidos.current = new Set(nueva.map((x) => x.id));
@@ -175,7 +185,8 @@ export function useCampana(modo: ModoNotif, inicial: number): Campana {
     [modo]
   );
 
-  const noLeidas = cargada ? noLeidasDe(lista, prefs) : Number.isFinite(inicial) ? Math.max(0, inicial) : 0;
+  const delServidor = Number.isFinite(inicial) ? Math.max(0, inicial) : 0;
+  const noLeidas = cargada && cargadaCon === inicial ? noLeidasDe(lista, prefs) : delServidor;
   return { modo, lista, prefs, cargada, noLeidas, recargar, marcarLeida, marcarTodas, guardar };
 }
 

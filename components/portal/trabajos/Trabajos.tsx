@@ -15,6 +15,7 @@ import { aFecha, deTexto, DIA_MS, dmy, hhmm, MESES_L } from "@/lib/datos/reglas/
 import { normalizar, plural } from "@/lib/datos/reglas/texto";
 import { avDia, descargarIcs, MES3, slug, type SucursalMini } from "../comun";
 import { conFecha } from "../datosSeguros";
+import { useEntradaUrl } from "../useEntradaUrl";
 
 // Trabajos planificados (prototipo: data-view="trabajos"): lo que agenda
 // coordinación (calibraciones del plan, visitas por ticket) y lo que sale de
@@ -67,7 +68,6 @@ interface Props {
 type K = "" | "sem" | "mes" | "prop";
 
 export function Trabajos({ trabajos, visitas, sucursales, ahora: ahoraTxt, cliente, soloLectura, abrirInicial, admin = false, clientes = [] }: Props) {
-  const base = admin ? "/panel/trabajos-planificados" : "/portal/trabajos-planificados";
   const est = (e: string) => (admin ? EST_ADM : EST)[e] ?? ESTADO_NEUTRO;
   const hoy = useHoy();
   const toast = useToast();
@@ -82,10 +82,17 @@ export function Trabajos({ trabajos, visitas, sucursales, ahora: ahoraTxt, clien
   const [dia, setDia] = useState<number | null>(+hoy);
   const [abierto, setAbierto] = useState<string | null>(abrirInicial && trabajos.some((t) => t.id === abrirInicial) ? abrirInicial : null);
 
+  // La campana o «Mis cambios» piden otro trabajo (?id=) estando ya en la ruta.
+  useEntradaUrl(["id"], ({ id }) => {
+    if (id && trabajos.some((t) => t.id === id)) setAbierto(id);
+  });
   useEffect(() => {
     // Quita ?id= de la URL sin volver a pedir la página (un router.replace remontaría la pantalla y cerraría el detalle).
-    if (abrirInicial) window.history.replaceState(window.history.state, "", base);
-  }, [abrirInicial, base]);
+    const u = new URL(window.location.href);
+    if (!u.searchParams.has("id")) return;
+    u.searchParams.delete("id");
+    window.history.replaceState(window.history.state, "", u.pathname + u.search);
+  });
 
   const ini = (x: Trabajo) => deTexto(x.inicio);
   const finSemana = +hoy + 7 * DIA_MS;
@@ -273,7 +280,11 @@ export function Trabajos({ trabajos, visitas, sucursales, ahora: ahoraTxt, clien
               eventos={eventos}
               seleccionado={dia}
               onMes={(y, m) => { setAnio(y); setMes(m); setDia(null); }}
-              onDia={(t) => setDia((d) => (d === t && t !== +hoy ? null : t))}
+              onDia={(t) => {
+                setDia((d) => (d === t && t !== +hoy ? null : t));
+                // En pantallas chicas el detalle del día queda bajo el calendario: se lleva a la vista (prototipo: .tp-sel scrollIntoView).
+                setTimeout(() => document.querySelector(".tp-sel")?.scrollIntoView({ block: "nearest", behavior: "smooth" }), 0);
+              }}
               leyenda={Object.values(TIPOS).map((t) => ({ color: t.c, texto: t.l }))}
               detalle={
                 delDia && sel ? (

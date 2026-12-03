@@ -6,12 +6,12 @@ import { AMBITO_ADMIN, AMBITO_LOGIN, ambitoCliente, ambitoDe, consultar, ejecuta
 import type { Parametro } from "@/lib/data/sql";
 import { log } from "@/lib/log";
 import { mantenimientoDmc } from "@/lib/mantenimiento";
-import type { Alcance, Contexto, Permiso } from "../contratos/comun";
+import type { Alcance, Contexto, Permiso, Resultado } from "../contratos/comun";
 import { PERMISOS } from "../contratos/comun";
 import type { CuentaDemo, CuentaPortal, EstadoCuenta, Perfil, RolPortal, SesionAbierta } from "../contratos/modulos";
-import type { CambiosCuenta, DatosCuenta, Repos } from "../repos";
+import type { CambiosCuenta, DatosCuenta, DatosCuentaAdm, Repos } from "../repos";
 import { correoValido, evaluarClave, telDigitos, telFormato, usuarioValido } from "../reglas/texto";
-import { bien, F, fallo, idNum, num, sid } from "./comun";
+import { bien, F, fallo, idNum, NO_CONECTADA, num, sid } from "./comun";
 
 // Cuentas del portal, sesiones, perfil y auditoría, sobre DMC_Core.
 //
@@ -248,15 +248,21 @@ async function listarCuentasDe(ctx: Contexto, clienteFiltro?: number | null): Pr
 async function listarRolesDe(ctx: Contexto): Promise<RolPortal[]> {
   const ambito = ambitoDe(ctx);
   const cli = idNum(ctx.clienteId);
-  if (!cli) return [];
-  const [roles, permisos] = await Promise.all([
+  // Sin cliente solo pregunta el equipo DMC (panel): ve los roles de todos los clientes.
+  if (!cli && ambito.k !== "admin") return [];
+  const donde = cli ? "WHERE cliente_id = @cliente" : "WHERE 1 = 1";
+  const params: Parametro[] = cli ? [["cliente", sql.BigInt, cli]] : [];
+  const [todos, permisos] = await Promise.all([
     consultar<{ id: string; codigo: string; nombre: string; descripcion: string; alcance: string; es_base: boolean }>(
       ambito,
-      `SELECT id, codigo, nombre, descripcion, alcance, es_base FROM portal.rol WHERE cliente_id = @cliente AND activo = 1 ORDER BY es_base DESC, id`,
-      [["cliente", sql.BigInt, cli]]
+      `SELECT id, codigo, nombre, descripcion, alcance, es_base FROM portal.rol ${donde} AND activo = 1 ORDER BY es_base DESC, cliente_id, id`,
+      params
     ),
-    consultar<{ rol_id: string; permiso: string }>(ambito, `SELECT rol_id, permiso FROM portal.rol_permiso WHERE cliente_id = @cliente`, [["cliente", sql.BigInt, cli]]),
+    consultar<{ rol_id: string; permiso: string }>(ambito, `SELECT rol_id, permiso FROM portal.rol_permiso ${donde}`, params),
   ]);
+  // Los roles base se repiten en cada cliente con el mismo código: uno por código.
+  const vistos = new Set<string>();
+  const roles = todos.filter((r) => !vistos.has(r.codigo) && Boolean(vistos.add(r.codigo)));
   return roles.map((r) => ({
     id: r.codigo,
     nombre: r.nombre,
@@ -280,7 +286,7 @@ async function cuentaPropia(ctx: Contexto, id: string): Promise<{ cli: number; n
   const cli = idNum(ctx.clienteId);
   if (!p || p.tipo !== "c" || !cli) return { error: "No encontramos esa cuenta." };
   if (idCuentaCliente(p.n) === ctx.cuentaId) return { error: "Tu propia cuenta se cambia en Mi perfil." };
-  const fila = (await listarCuentasDe(ctx)).find((c) => c.id === id);
+  const fila = (await listarCuentasDe(ctx, cli)).find((c) => c.id === id);
   if (!fila || fila.clienteId !== String(cli)) return { error: "No encontramos esa cuenta." };
   // Un jefe de zona solo toca cuentas de tiendas que él ve.
   if (ctx.sucursales && fila.alcance.t === "sucursales" && !fila.alcance.v.every((s) => ctx.sucursales!.has(s))) return { error: "No encontramos esa cuenta." };
@@ -319,58 +325,82 @@ async function crearCuenta(ctx: Contexto, x: DatosCuenta) {
   } else if (ctx.sucursales) return fallo("Solo un administrador con todas las tiendas crea cuentas con todas las tiendas.");
   if (Object.keys(campos).length) return fallo("Revisa los datos marcados.", campos);
 
-  const clave = claveTemporal();
-  const hash = await bcrypt.hash(clave, BCRYPT_COSTO);
   try {
-    const id = await enTransaccion(ambitoCliente(cli), async (tx) => {
-      // La tienda ya tiene una cuenta de ese tipo (una por tienda para local y jefe de tienda).
-      if (alcance.t === "sucursales" && (rol.id === "r-local" || rol.id === "r-tienda")) {
-        const ocupada = await tx.consultar<{ n: number }>(
-          `SELECT COUNT(*) AS n FROM portal.cuenta_sucursal cs JOIN portal.cuenta c ON c.cuenta_id = cs.cuenta_id AND c.cliente_id = cs.cliente_id
-             JOIN portal.rol r ON r.id = c.rol_id JOIN seguridad.usuario_cliente u ON u.id = c.cuenta_id
-            WHERE cs.cliente_id = @cliente AND cs.sucursal_id = @s AND r.codigo = @rol AND u.activo = 1`,
-          [["cliente", sql.BigInt, cli], ["s", sql.BigInt, Number(alcance.v[0])], ["rol", sql.VarChar(30), rol.id]]
-        );
-        if (num(ocupada[0]?.n) > 0) throw new ErrorCampo({ tienda: `Esa tienda ya tiene ${loc ? "cuenta de local" : "jefe de tienda"}.` });
-      }
-      const dupCorreo = await tx.consultar<{ n: number }>(
-        `SELECT (SELECT COUNT(*) FROM seguridad.usuario_cliente WHERE email = @email) + (SELECT COUNT(*) FROM seguridad.usuario WHERE email = @email) AS n`,
-        [["email", sql.NVarChar(254), correo]]
-      );
-      if (num(dupCorreo[0]?.n) > 0) throw new ErrorCampo({ correo: "Ese correo ya tiene una cuenta en el portal." });
-      if (loc) {
-        const dupUsuario = await tx.consultar<{ n: number }>(`SELECT COUNT(*) AS n FROM portal.cuenta WHERE usuario = @u`, [["u", sql.NVarChar(40), usuario]]);
-        if (num(dupUsuario[0]?.n) > 0) throw new ErrorCampo({ usuario: "Ese usuario ya existe." });
-      }
-      const nuevo = await tx.consultar<{ id: string }>(
-        `INSERT INTO seguridad.usuario_cliente (cliente_id, email, nombre, password_hash, activo, debe_cambiar_password)
-         OUTPUT inserted.id
-         VALUES (@cliente, @email, @nombre, @hash, 1, 1)`,
-        [["cliente", sql.BigInt, cli], ["email", sql.NVarChar(254), correo], ["nombre", sql.NVarChar(120), loc ? `Local ${usuario}` : nombre], ["hash", sql.NVarChar(255), hash]]
-      );
-      const cuenta = num(nuevo[0].id);
-      await tx.ejecutar(
-        `INSERT INTO portal.cuenta (cuenta_id, cliente_id, rol_id, usuario, telefono, alcance_tipo, creada_por_dmc, creada_por)
-         SELECT @c, @cliente, r.id, @usuario, @tel, @alc, 0, @por FROM portal.rol r WHERE r.cliente_id = @cliente AND r.codigo = @rol`,
-        [
-          ["c", sql.BigInt, cuenta], ["cliente", sql.BigInt, cli], ["usuario", sql.NVarChar(40), loc ? usuario : null],
-          ["tel", sql.VarChar(12), tel.length === 9 ? `+56${tel}` : null], ["alc", sql.VarChar(10), alcance.t], ["por", sql.NVarChar(120), ctx.nombre], ["rol", sql.VarChar(30), rol.id],
-        ]
-      );
-      if (alcance.t === "regiones") {
-        for (const g of alcance.v) await tx.ejecutar(`INSERT INTO portal.cuenta_region (cuenta_id, cliente_id, region) VALUES (@c, @cliente, @r)`, [["c", sql.BigInt, cuenta], ["cliente", sql.BigInt, cli], ["r", sql.NVarChar(80), g]]);
-      } else if (alcance.t === "sucursales") {
-        for (const s of alcance.v) await tx.ejecutar(`INSERT INTO portal.cuenta_sucursal (cuenta_id, cliente_id, sucursal_id) VALUES (@c, @cliente, @s)`, [["c", sql.BigInt, cuenta], ["cliente", sql.BigInt, cli], ["s", sql.BigInt, Number(s)]]);
-      }
-      await bitacoraDe(tx, cli, cuenta, `Cuenta creada por ${ctx.nombre} con contraseña temporal`, ctx.nombre);
-      return cuenta;
-    });
-    return bien({ id: idCuentaCliente(id), claveTemporal: clave });
+    const r = await insertarCuenta(ctx, cli, { rol: rol.id, loc, usuario, nombre: loc ? `Local ${usuario}` : nombre, correo, tel, alcance, porDmc: false });
+    return bien({ id: idCuentaCliente(r.id), claveTemporal: r.clave });
   } catch (e) {
     if (e instanceof ErrorCampo) return fallo("Revisa los datos marcados.", e.campos);
     log.error("sql.crearCuenta", { usuarioId: ctx.cuentaId, err: e });
     return fallo("No pudimos crear la cuenta. Inténtalo de nuevo.");
   }
+}
+
+interface CuentaNueva {
+  rol: string;
+  /** Cuenta de local: entra con usuario. */
+  loc: boolean;
+  usuario: string;
+  nombre: string;
+  correo: string;
+  /** 9 dígitos o "". */
+  tel: string;
+  alcance: Alcance;
+  porDmc: boolean;
+}
+
+/**
+ * Crea la cuenta (seguridad.usuario_cliente + portal.cuenta + alcance + bitácora) con una
+ * contraseña temporal, en una transacción en el ámbito del cliente. Lanza ErrorCampo si choca
+ * con otra cuenta. Devuelve el id y la clave (que se muestra UNA vez; se guarda solo su hash).
+ */
+async function insertarCuenta(ctx: Contexto, cli: number, x: CuentaNueva): Promise<{ id: number; clave: string }> {
+  const clave = claveTemporal();
+  const hash = await bcrypt.hash(clave, BCRYPT_COSTO);
+  const { rol, loc, usuario, nombre, correo, tel, alcance } = x;
+  const id = await enTransaccion(ambitoCliente(cli), async (tx) => {
+    // La tienda ya tiene una cuenta de ese tipo (una por tienda para local y jefe de tienda).
+    if (alcance.t === "sucursales" && (rol === "r-local" || rol === "r-tienda")) {
+      const ocupada = await tx.consultar<{ n: number }>(
+        `SELECT COUNT(*) AS n FROM portal.cuenta_sucursal cs JOIN portal.cuenta c ON c.cuenta_id = cs.cuenta_id AND c.cliente_id = cs.cliente_id
+           JOIN portal.rol r ON r.id = c.rol_id JOIN seguridad.usuario_cliente u ON u.id = c.cuenta_id
+          WHERE cs.cliente_id = @cliente AND cs.sucursal_id = @s AND r.codigo = @rol AND u.activo = 1`,
+        [["cliente", sql.BigInt, cli], ["s", sql.BigInt, Number(alcance.v[0])], ["rol", sql.VarChar(30), rol]]
+      );
+      if (num(ocupada[0]?.n) > 0) throw new ErrorCampo({ tienda: `Esa tienda ya tiene ${loc ? "cuenta de local" : "jefe de tienda"}.` });
+    }
+    const dupCorreo = await tx.consultar<{ n: number }>(
+      `SELECT (SELECT COUNT(*) FROM seguridad.usuario_cliente WHERE email = @email) + (SELECT COUNT(*) FROM seguridad.usuario WHERE email = @email) AS n`,
+      [["email", sql.NVarChar(254), correo]]
+    );
+    if (num(dupCorreo[0]?.n) > 0) throw new ErrorCampo({ correo: "Ese correo ya tiene una cuenta en el portal." });
+    if (loc) {
+      const dupUsuario = await tx.consultar<{ n: number }>(`SELECT COUNT(*) AS n FROM portal.cuenta WHERE usuario = @u`, [["u", sql.NVarChar(40), usuario]]);
+      if (num(dupUsuario[0]?.n) > 0) throw new ErrorCampo({ usuario: "Ese usuario ya existe." });
+    }
+    const nuevo = await tx.consultar<{ id: string }>(
+      `INSERT INTO seguridad.usuario_cliente (cliente_id, email, nombre, password_hash, activo, debe_cambiar_password)
+       OUTPUT inserted.id
+       VALUES (@cliente, @email, @nombre, @hash, 1, 1)`,
+      [["cliente", sql.BigInt, cli], ["email", sql.NVarChar(254), correo], ["nombre", sql.NVarChar(120), nombre], ["hash", sql.NVarChar(255), hash]]
+    );
+    const cuenta = num(nuevo[0].id);
+    await tx.ejecutar(
+      `INSERT INTO portal.cuenta (cuenta_id, cliente_id, rol_id, usuario, telefono, alcance_tipo, creada_por_dmc, creada_por)
+       SELECT @c, @cliente, r.id, @usuario, @tel, @alc, @dmc, @por FROM portal.rol r WHERE r.cliente_id = @cliente AND r.codigo = @rol`,
+      [
+        ["c", sql.BigInt, cuenta], ["cliente", sql.BigInt, cli], ["usuario", sql.NVarChar(40), loc ? usuario : null],
+        ["tel", sql.VarChar(12), tel.length === 9 ? `+56${tel}` : null], ["alc", sql.VarChar(10), alcance.t], ["dmc", sql.Bit, x.porDmc], ["por", sql.NVarChar(120), ctx.nombre], ["rol", sql.VarChar(30), rol],
+      ]
+    );
+    if (alcance.t === "regiones") {
+      for (const g of alcance.v) await tx.ejecutar(`INSERT INTO portal.cuenta_region (cuenta_id, cliente_id, region) VALUES (@c, @cliente, @r)`, [["c", sql.BigInt, cuenta], ["cliente", sql.BigInt, cli], ["r", sql.NVarChar(80), g]]);
+    } else if (alcance.t === "sucursales") {
+      for (const s of alcance.v) await tx.ejecutar(`INSERT INTO portal.cuenta_sucursal (cuenta_id, cliente_id, sucursal_id) VALUES (@c, @cliente, @s)`, [["c", sql.BigInt, cuenta], ["cliente", sql.BigInt, cli], ["s", sql.BigInt, Number(s)]]);
+    }
+    await bitacoraDe(tx, cli, cuenta, `Cuenta creada por ${ctx.nombre} con contraseña temporal`, ctx.nombre);
+    return cuenta;
+  });
+  return { id, clave };
 }
 
 class ErrorCampo extends Error {
@@ -379,25 +409,41 @@ class ErrorCampo extends Error {
   }
 }
 
-async function actualizarCuenta(ctx: Contexto, id: string, cambios: CambiosCuenta) {
+/** Mismos elementos, sin importar el orden. */
+const mismos = (x: readonly string[], y: readonly string[]) => x.length === y.length && [...x].sort().join("|") === [...y].sort().join("|");
+
+async function actualizarCuenta(ctx: Contexto, id: string, cambios: CambiosCuenta): Promise<Resultado<{ aviso?: string }>> {
   const c = await cuentaPropia(ctx, id);
   if ("error" in c) return fallo(c.error);
-  const { cli, n } = c;
+  const { cli, n, fila } = c;
   try {
     if ("rol" in cambios) {
       const roles = await listarRolesDe(ctx);
       const rol = roles.find((r) => r.id === cambios.rol);
-      if (!rol || rol.id === "r-adm") return fallo("Elige un tipo de cuenta válido.");
+      // Solo el equipo DMC (desde el panel) asigna el rol de administrador del cliente.
+      if (!rol || (rol.id === "r-adm" && ctx.tipo !== "admin")) return fallo("Elige un tipo de cuenta válido.");
+      // Sin cambios no hay bitácora ni aviso (como el prototipo).
+      if (rol.id === fila.rolId) return bien({});
+      // Un tipo que ve todo deja la cuenta con todas las tiendas; si lo que ve no calza con el nuevo tipo, se pide elegirlo.
+      const aTodo = rol.alcance === "todo" && fila.alcance.t !== "todo";
       await enTransaccion(ambitoCliente(cli), async (tx) => {
         await tx.ejecutar(`UPDATE pc SET rol_id = r.id FROM portal.cuenta pc JOIN portal.rol r ON r.cliente_id = pc.cliente_id AND r.codigo = @rol WHERE pc.cuenta_id = @c AND pc.cliente_id = @cliente`, [["rol", sql.VarChar(30), rol.id], ["c", sql.BigInt, n], ["cliente", sql.BigInt, cli]]);
+        if (aTodo) {
+          await tx.ejecutar(`DELETE FROM portal.cuenta_region WHERE cuenta_id = @c AND cliente_id = @cliente`, [["c", sql.BigInt, n], ["cliente", sql.BigInt, cli]]);
+          await tx.ejecutar(`DELETE FROM portal.cuenta_sucursal WHERE cuenta_id = @c AND cliente_id = @cliente`, [["c", sql.BigInt, n], ["cliente", sql.BigInt, cli]]);
+          await tx.ejecutar(`UPDATE portal.cuenta SET alcance_tipo = 'todo' WHERE cuenta_id = @c AND cliente_id = @cliente`, [["c", sql.BigInt, n], ["cliente", sql.BigInt, cli]]);
+        }
         await bitacoraDe(tx, cli, n, `${ctx.nombre} cambió el tipo de cuenta a ${rol.nombre}`, ctx.nombre);
       });
-      return bien({});
+      const unaOk = fila.alcance.t === "sucursales" && fila.alcance.v.length === 1;
+      if ((rol.alcance === "una" && !unaOk) || (rol.alcance === "varias" && fila.alcance.t === "todo")) return bien({ aviso: rol.alcance === "una" ? "Ahora elige su tienda" : "Ahora elige sus tiendas" });
+      return bien({ aviso: "Tipo de cuenta actualizado" });
     }
     if ("alcance" in cambios) {
       const a = cambios.alcance;
       if (ctx.sucursales && a.t !== "sucursales") return fallo("Solo un administrador con todas las tiendas asigna tiendas o regiones completas.");
       if (a.t === "sucursales" && ctx.sucursales && !a.v.every((s) => ctx.sucursales!.has(String(s)))) return fallo("Elige solo tiendas que tú ves.");
+      if (fila.alcance.t === a.t && mismos(fila.alcance.v, a.v.map(String))) return bien({});
       await enTransaccion(ambitoCliente(cli), async (tx) => {
         await tx.ejecutar(`DELETE FROM portal.cuenta_region WHERE cuenta_id = @c AND cliente_id = @cliente`, [["c", sql.BigInt, n], ["cliente", sql.BigInt, cli]]);
         await tx.ejecutar(`DELETE FROM portal.cuenta_sucursal WHERE cuenta_id = @c AND cliente_id = @cliente`, [["c", sql.BigInt, n], ["cliente", sql.BigInt, cli]]);
@@ -406,7 +452,7 @@ async function actualizarCuenta(ctx: Contexto, id: string, cambios: CambiosCuent
         if (a.t === "sucursales") for (const s of a.v) await tx.ejecutar(`INSERT INTO portal.cuenta_sucursal (cuenta_id, cliente_id, sucursal_id) VALUES (@c, @cliente, @s)`, [["c", sql.BigInt, n], ["cliente", sql.BigInt, cli], ["s", sql.BigInt, idNum(s) ?? 0]]);
         await bitacoraDe(tx, cli, n, `${ctx.nombre} cambió las tiendas que ve la cuenta`, ctx.nombre);
       });
-      return bien({});
+      return bien({ aviso: "Tiendas actualizadas" });
     }
     const d = cambios.datos;
     const campos: Record<string, string> = {};
@@ -416,6 +462,9 @@ async function actualizarCuenta(ctx: Contexto, id: string, cambios: CambiosCuent
     if (tel && tel.length !== 9) campos.telefono = "Debe tener 9 dígitos.";
     if (d.usuario !== undefined && c.fila.usuario && !usuarioValido(d.usuario.trim())) campos.usuario = "Usa de 4 a 40 letras, números, punto o guion, sin espacios.";
     if (Object.keys(campos).length) return fallo("Revisa los datos marcados.", campos);
+    const nombreNuevo = d.nombre?.trim().replace(/\s+/g, " ") || fila.nombre;
+    const usuarioNuevo = d.usuario?.trim().toLowerCase() || fila.usuario || "";
+    if (nombreNuevo === fila.nombre && correo === fila.correo && (tel ? telFormato(tel) : "") === fila.telefono && usuarioNuevo === (fila.usuario ?? "")) return bien({});
     await enTransaccion(ambitoCliente(cli), async (tx) => {
       const dup = await tx.consultar<{ n: number }>(
         `SELECT (SELECT COUNT(*) FROM seguridad.usuario_cliente WHERE email = @email AND id <> @c) + (SELECT COUNT(*) FROM seguridad.usuario WHERE email = @email) AS n`,
@@ -430,7 +479,7 @@ async function actualizarCuenta(ctx: Contexto, id: string, cambios: CambiosCuent
       ]);
       await bitacoraDe(tx, cli, n, `${ctx.nombre} editó los datos de la cuenta`, ctx.nombre);
     });
-    return bien({});
+    return bien({ aviso: correo !== fila.correo ? "Datos guardados. Desde ahora entra con el correo nuevo." : "Datos guardados" });
   } catch (e) {
     if (e instanceof ErrorCampo) return fallo("Revisa los datos marcados.", e.campos);
     log.error("sql.actualizarCuenta", { usuarioId: ctx.cuentaId, err: e });
@@ -491,8 +540,147 @@ async function obtenerPerfil(ctx: Contexto): Promise<Perfil> {
   };
 }
 
+async function generarClaveTemporal(ctx: Contexto, id: string): Promise<Resultado<{ clave: string }>> {
+  const c = await cuentaPropia(ctx, id);
+  if ("error" in c) return fallo(c.error);
+  if (c.fila.estado === "suspendida") return fallo("La cuenta está suspendida: reactívala primero.");
+  const clave = claveTemporal();
+  const hash = await bcrypt.hash(clave, BCRYPT_COSTO);
+  try {
+    await enTransaccion(ambitoCliente(c.cli), async (tx) => {
+      await tx.ejecutar(`UPDATE seguridad.usuario_cliente SET password_hash = @hash, debe_cambiar_password = 1, sesion_version = sesion_version + 1 WHERE id = @c AND cliente_id = @cliente`, [["hash", sql.NVarChar(255), hash], ["c", sql.BigInt, c.n], ["cliente", sql.BigInt, c.cli]]);
+      await tx.ejecutar(`UPDATE portal.sesion SET revocada_en = SYSDATETIME() WHERE cuenta_tipo = 'C' AND cuenta_id = @c AND cliente_id = @cliente AND revocada_en IS NULL`, [["c", sql.BigInt, c.n], ["cliente", sql.BigInt, c.cli]]);
+      await bitacoraDe(tx, c.cli, c.n, `${ctx.nombre} generó una contraseña temporal`, ctx.nombre);
+    });
+  } catch (e) {
+    log.error("sql.generarClaveTemporal", { usuarioId: ctx.cuentaId, err: e });
+    return fallo("No pudimos generar la contraseña. Inténtalo de nuevo.");
+  }
+  return bien({ clave });
+}
+
+// ── Cuentas desde el panel (equipo DMC) ─────────────────────────────────────
+// El panel administra cuentas de cualquier cliente reutilizando la gestión de la
+// empresa: se arma un Contexto «del cliente de esa cuenta» (todas sus tiendas) y las
+// escrituras corren en el ámbito de ESE cliente, como si las hiciera su administrador.
+
+/** Contexto del admin acotado al cliente elegido (todas sus tiendas). */
+const ctxDelCliente = (ctx: Contexto, cli: number): Contexto => ({ ...ctx, clienteId: String(cli), sucursales: null });
+
+/** Cliente de una cuenta del portal («c123»), leído en ámbito admin. */
+async function clienteDeCuenta(id: string): Promise<number | null> {
+  const p = parsearCuenta(id);
+  if (!p || p.tipo !== "c") return null;
+  const [f] = await consultar<{ cliente_id: string }>(
+    AMBITO_ADMIN,
+    `SELECT cliente_id FROM seguridad.usuario_cliente WHERE id = @id AND ISNULL(motivo_inactivo, N'') <> @eliminada`,
+    [["id", sql.BigInt, p.n], ["eliminada", sql.NVarChar(200), ELIMINADA]]
+  );
+  return f ? idNum(f.cliente_id) : null;
+}
+
+/** Corre una acción de cuenta del panel en el contexto del cliente de esa cuenta. */
+async function enClienteDeCuenta<T>(ctx: Contexto, id: string, fn: (c: Contexto) => Promise<Resultado<T>>): Promise<Resultado<T>> {
+  const cli = await clienteDeCuenta(id);
+  if (!cli) return fallo("No encontramos esa cuenta.");
+  return fn(ctxDelCliente(ctx, cli));
+}
+
+/** Nueva cuenta creada por el equipo DMC para un cliente. */
+async function crearCuentaAdm(ctx: Contexto, x: DatosCuentaAdm): Promise<Resultado<{ id: string; claveTemporal?: string }>> {
+  const campos: Record<string, string> = {};
+  const cli = idNum(x.clienteId);
+  const [c] = cli
+    ? await consultar<{ activo: boolean }>(AMBITO_ADMIN, `SELECT activo FROM clientes.cliente WHERE id = @cliente`, [["cliente", sql.BigInt, cli]])
+    : [];
+  if (!cli || !c || !c.activo) return fallo("Revisa los datos marcados.", { clienteId: "Elige el cliente." });
+  if (x.entrega === "inv") return fallo("El envío de invitaciones por correo todavía no está conectado. Elige «Generar contraseña temporal».");
+  const cctx = ctxDelCliente(ctx, cli);
+  const rol = (await listarRolesDe(cctx)).find((r) => r.id === x.rol);
+  const nombre = String(x.nombre ?? "").trim().replace(/\s+/g, " ");
+  const correo = String(x.correo ?? "").trim().toLowerCase();
+  const tel = telDigitos(x.telefono ?? "");
+  if (!rol) campos.rol = "Elige el rol.";
+  if (nombre.length < 3) campos.nombre = "Escribe nombre y apellido.";
+  if (!correoValido(correo)) campos.correo = "Revisa el formato del correo.";
+  if (tel && tel.length !== 9) campos.telefono = "Debe tener 9 dígitos.";
+
+  // Qué ve: se valida contra las sucursales activas de ESE cliente.
+  let alcance: Alcance = { t: "todo", v: [] };
+  if (rol) {
+    const a = x.alcance ?? { t: "todo", v: [] };
+    if (rol.alcance === "todo") alcance = { t: "todo", v: [] };
+    else if (a.t === "todo") {
+      if (rol.alcance !== "libre") campos.alcance = rol.alcance === "una" ? "Un jefe de tienda o cuenta de local ve una sola tienda: marca solo una sucursal." : "Elige regiones o sucursales.";
+    } else {
+      const sucs = await consultar<{ id: string; region: string | null }>(ambitoCliente(cli), `SELECT id, region FROM clientes.sucursal WHERE cliente_id = @cliente AND activo = 1`, [["cliente", sql.BigInt, cli]]);
+      const pedidos = [...new Set((a.v ?? []).map(String))];
+      const v = a.t === "regiones" ? pedidos.filter((g) => sucs.some((s) => s.region === g)) : pedidos.filter((id) => sucs.some((s) => sid(s.id) === id));
+      if (!v.length) campos.alcance = a.t === "regiones" ? "Marca al menos una región." : "Marca al menos una sucursal.";
+      else if (rol.alcance === "una" && (a.t !== "sucursales" || v.length !== 1)) campos.alcance = `Un ${rol.nombre.toLowerCase()} ve una sola tienda: marca solo una sucursal.`;
+      else alcance = { t: a.t === "regiones" ? "regiones" : "sucursales", v };
+    }
+  }
+  if (Object.keys(campos).length || !rol) return fallo("Revisa los datos marcados.", campos);
+
+  try {
+    const r = await insertarCuenta(cctx, cli, { rol: rol.id, loc: false, usuario: "", nombre, correo, tel, alcance, porDmc: true });
+    return bien({ id: idCuentaCliente(r.id), claveTemporal: r.clave });
+  } catch (e) {
+    if (e instanceof ErrorCampo) return fallo("Revisa los datos marcados.", e.campos.tienda ? { ...e.campos, alcance: e.campos.tienda } : e.campos);
+    log.error("sql.crearCuentaAdm", { usuarioId: ctx.cuentaId, err: e });
+    return fallo("No pudimos crear la cuenta. Inténtalo de nuevo.");
+  }
+}
+
+/** Gestión de cuentas del portal desde el panel. Quien llama ya verificó que es admin. */
+export const cuentasDelPanel = {
+  crearCuenta: crearCuentaAdm,
+  actualizarCuenta: (ctx: Contexto, id: string, cambios: CambiosCuenta) => enClienteDeCuenta(ctx, id, (c) => actualizarCuenta(c, id, cambios)),
+  generarClaveTemporal: (ctx: Contexto, id: string) => enClienteDeCuenta(ctx, id, (c) => generarClaveTemporal(c, id)),
+  suspenderCuenta: (ctx: Contexto, id: string) => enClienteDeCuenta(ctx, id, (c) => cambiarActivo(c, id, false, "Suspendida desde el panel", "suspendió la cuenta")),
+  reactivarCuenta: (ctx: Contexto, id: string) => enClienteDeCuenta(ctx, id, (c) => cambiarActivo(c, id, true, "", "reactivó la cuenta")),
+  eliminarCuenta: (ctx: Contexto, id: string) => enClienteDeCuenta(ctx, id, (c) => cambiarActivo(c, id, false, ELIMINADA, "eliminó la cuenta")),
+  /** Nombre de la cuenta (para «Mis cambios»), o "". */
+  async nombreDe(id: string): Promise<string> {
+    const p = parsearCuenta(id);
+    if (!p || p.tipo !== "c") return "";
+    const [f] = await consultar<{ nombre: string | null; email: string }>(AMBITO_ADMIN, `SELECT nombre, email FROM seguridad.usuario_cliente WHERE id = @id`, [["id", sql.BigInt, p.n]]);
+    return f ? (f.nombre ?? f.email) : "";
+  },
+};
+
+// ── Contraseña del equipo DMC (seguridad.usuario) ───────────────────────────
+/** Cambia la contraseña de la cuenta del equipo DMC de la sesión, verificando la actual (bcrypt, como el login). */
+async function cambiarContrasenaEquipo(ctx: Contexto, n: number, actual: string, nueva: string): Promise<Resultado> {
+  if (!actual) return fallo("Escribe tu contraseña actual.", { actual: "Escribe tu contraseña actual." });
+  if (!evaluarClave(nueva, nueva).cumple) return fallo("La nueva contraseña no cumple todas las reglas.", { nueva: "La nueva contraseña no cumple todas las reglas." });
+  if (nueva === actual) return fallo("Debe ser distinta de la actual.", { nueva: "Debe ser distinta de la actual." });
+  const [u] = await consultar<{ password_hash: string | null; activo: boolean }>(AMBITO_ADMIN, `SELECT password_hash, activo FROM seguridad.usuario WHERE id = @id`, [["id", sql.BigInt, n]]);
+  if (!u || !u.activo) return fallo("Tu sesión terminó. Vuelve a ingresar.");
+  if (!u.password_hash || !(await bcrypt.compare(actual, u.password_hash))) return fallo("La contraseña actual no es correcta.", { actual: "La contraseña actual no es correcta." });
+  const hash = await bcrypt.hash(nueva, BCRYPT_COSTO);
+  try {
+    await enTransaccion(AMBITO_ADMIN, async (tx) => {
+      // sesion_version sube como en el cambio obligatorio del login: cierra las sesiones abiertas en otras apps.
+      await tx.ejecutar(`UPDATE seguridad.usuario SET password_hash = @hash, debe_cambiar_password = 0, sesion_version = sesion_version + 1 WHERE id = @id AND activo = 1`, [["hash", sql.NVarChar(255), hash], ["id", sql.BigInt, n]]);
+      // Y cierra las demás sesiones del portal de esta cuenta (no la actual).
+      await tx.ejecutar(
+        `UPDATE portal.sesion SET revocada_en = SYSDATETIME() WHERE cuenta_tipo = 'E' AND cuenta_id = @id AND revocada_en IS NULL AND id <> @actual`,
+        [["id", sql.BigInt, n], ["actual", sql.UniqueIdentifier, ctx.sesionId]]
+      );
+    });
+  } catch (e) {
+    log.error("sql.cambiarContrasenaEquipo", { usuarioId: ctx.cuentaId, err: e });
+    return fallo("No pudimos cambiar la contraseña. Inténtalo de nuevo.");
+  }
+  return bien(null);
+}
+
 // ── Repos ───────────────────────────────────────────────────────────────────
 const SOLO_CLIENTE = "Esta acción es solo para cuentas de cliente.";
+/** Cuenta del equipo DMC («e45»). */
+const esEquipo = (ctx: Contexto) => parsearCuenta(ctx.cuentaId)?.tipo === "e";
 
 export function reposCuentasSql(): Pick<Repos, "cuentas" | "perfil" | "sesiones" | "auditoria"> {
   return {
@@ -516,18 +704,7 @@ export function reposCuentasSql(): Pick<Repos, "cuentas" | "perfil" | "sesiones"
       crearCuenta,
       actualizarCuenta,
       enviarEnlaceClave: async () => fallo("El envío de correos todavía no está conectado. Genera una contraseña temporal."),
-      async generarClaveTemporal(ctx, id) {
-        const c = await cuentaPropia(ctx, id);
-        if ("error" in c) return fallo(c.error);
-        const clave = claveTemporal();
-        const hash = await bcrypt.hash(clave, BCRYPT_COSTO);
-        await enTransaccion(ambitoCliente(c.cli), async (tx) => {
-          await tx.ejecutar(`UPDATE seguridad.usuario_cliente SET password_hash = @hash, debe_cambiar_password = 1, sesion_version = sesion_version + 1 WHERE id = @c AND cliente_id = @cliente`, [["hash", sql.NVarChar(255), hash], ["c", sql.BigInt, c.n], ["cliente", sql.BigInt, c.cli]]);
-          await tx.ejecutar(`UPDATE portal.sesion SET revocada_en = SYSDATETIME() WHERE cuenta_tipo = 'C' AND cuenta_id = @c AND cliente_id = @cliente AND revocada_en IS NULL`, [["c", sql.BigInt, c.n], ["cliente", sql.BigInt, c.cli]]);
-          await bitacoraDe(tx, c.cli, c.n, `${ctx.nombre} generó una contraseña temporal`, ctx.nombre);
-        });
-        return bien({ clave });
-      },
+      generarClaveTemporal,
       suspenderCuenta: (ctx, id) => cambiarActivo(ctx, id, false, "Suspendida desde el portal", "suspendió la cuenta"),
       reactivarCuenta: (ctx, id) => cambiarActivo(ctx, id, true, "", "reactivó la cuenta"),
       eliminarCuenta: (ctx, id) => cambiarActivo(ctx, id, false, ELIMINADA, "eliminó la cuenta"),
@@ -543,6 +720,7 @@ export function reposCuentasSql(): Pick<Repos, "cuentas" | "perfil" | "sesiones"
     perfil: {
       obtenerPerfil,
       async actualizarPerfil(ctx, x) {
+        if (esEquipo(ctx)) return fallo(NO_CONECTADA);
         const n = cuentaClienteDe(ctx);
         const cli = idNum(ctx.clienteId);
         if (!n || !cli) return fallo(SOLO_CLIENTE);
@@ -572,6 +750,8 @@ export function reposCuentasSql(): Pick<Repos, "cuentas" | "perfil" | "sesiones"
         }
       },
       async subirFoto(ctx, img) {
+        // La foto del equipo DMC (seguridad.usuario_foto) todavía no tiene permiso de escritura.
+        if (esEquipo(ctx)) return fallo(NO_CONECTADA);
         const n = cuentaClienteDe(ctx);
         const cli = idNum(ctx.clienteId);
         if (!n || !cli) return fallo(SOLO_CLIENTE);
@@ -586,6 +766,7 @@ export function reposCuentasSql(): Pick<Repos, "cuentas" | "perfil" | "sesiones"
         return bien(null);
       },
       async quitarFoto(ctx) {
+        if (esEquipo(ctx)) return fallo(NO_CONECTADA);
         const n = cuentaClienteDe(ctx);
         const cli = idNum(ctx.clienteId);
         if (!n || !cli) return fallo(SOLO_CLIENTE);
@@ -608,6 +789,11 @@ export function reposCuentasSql(): Pick<Repos, "cuentas" | "perfil" | "sesiones"
         return bien(null);
       },
       async cambiarContrasena(ctx, actual, nueva) {
+        const e = parsearCuenta(ctx.cuentaId);
+        if (e?.tipo === "e") {
+          if (ctx.vistaCliente) return fallo("Estás viendo el portal como administrador: no se puede modificar nada.");
+          return cambiarContrasenaEquipo(ctx, e.n, actual, nueva);
+        }
         const n = cuentaClienteDe(ctx);
         const cli = idNum(ctx.clienteId);
         if (!n || !cli) return fallo(SOLO_CLIENTE);

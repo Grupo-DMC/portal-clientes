@@ -30,7 +30,8 @@ export default async function Pagina() {
   return (
     <Dashboard
       hoy={hoyTxt}
-      saludo={ctx.nombre.split(" ")[0]}
+      // En la vista cliente el admin no es el destinatario del saludo: título neutro con el cliente.
+      saludo={ctx.vistaCliente ? `Portal de ${cliente?.nombre ?? "este cliente"}` : `Hola, ${ctx.nombre.split(" ")[0] || ctx.nombre}`}
       cliente={cliente ? { nombre: cliente.nombre, razonSocial: cliente.razonSocial, rut: cliente.rut, logo: cliente.logo, marcas: cliente.marcas } : null}
       sucursales={sucursales.map((s) => ({ id: s.id, nombre: s.nombre, marca: s.marca, comuna: s.comuna, estado: s.estado, tickets: s.ticketsAbiertos, alta: s.ticketsAlta }))}
       visitas={visitasDash}

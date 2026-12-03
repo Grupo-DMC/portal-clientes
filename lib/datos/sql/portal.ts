@@ -1,6 +1,7 @@
 import "server-only";
 import sql from "mssql";
 import { ambitoCliente, consultar, enTransaccion } from "@/lib/data/contexto";
+import { logoDe } from "@/lib/server/logoCliente";
 import type { Parametro } from "@/lib/data/sql";
 import type { Contexto } from "../contratos/comun";
 import type { Cliente, EstadoProblema, EstadoSucursal, EstadoTrabajo, EstadoVisita, Evidencia, Garantia, Sucursal, Trabajo, Visita, VisitaDetalle } from "../contratos/modulos";
@@ -60,8 +61,8 @@ export async function leerCliente(ctx: Contexto): Promise<Cliente | null> {
     planCalibracion: Boolean(f.plan),
     prueba: false,
     estado: f.activo ? "activo" : "inactivo",
-    // El logo (clientes.cliente_logo) se sirve aparte; hoy el menú usa la inicial.
-    logo: null,
+    // Logo guardado desde el panel (clientes.cliente_logo), leído en el ámbito del cliente. Sin logo: la inicial.
+    logo: await logoDe(ambitoCliente(cli), cli).catch(() => null),
   };
 }
 

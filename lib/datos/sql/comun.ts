@@ -2,6 +2,7 @@ import "server-only";
 import sql from "mssql";
 import type { Parametro } from "@/lib/data/sql";
 import { num } from "@/lib/data/sql";
+import { log } from "@/lib/log";
 import type { Contexto, Resultado } from "../contratos/comun";
 
 // Piezas comunes de la implementación SQL de la capa de datos (lib/datos/sql).
@@ -23,24 +24,25 @@ export const bien = <T>(datos: T): Resultado<T> => ({ ok: true, datos });
 /** Mensaje de lo que todavía no tiene fuente en la base real. */
 export const SIN_FUENTE = (que: string) => `${que} todavía no está conectado a la base de datos real.`;
 
-export class SinFuenteReal extends Error {
-  constructor(metodo: string) {
-    super(SIN_FUENTE(`«${metodo}»`));
-    this.name = "SinFuenteReal";
-  }
-}
+/** Escritura sin fuente real: se responde con este fallo, nunca se lanza. */
+export const NO_CONECTADA = "Esta función todavía no está conectada a la base de datos.";
 
 /**
- * Repo cuyos métodos no mencionados responden SinFuenteReal en vez de inventar datos.
- * Los que devuelven listas o Resultado se escriben explícitos en cada repo.
+ * Repo cuyos métodos no mencionados responden SIN lanzar y sin inventar datos:
+ *   - lecturas de listas («listar…»): lista vacía,
+ *   - todo lo demás (escrituras): Resultado de fallo con NO_CONECTADA.
+ * Las lecturas que no devuelven listas se escriben explícitas en cada repo.
  */
 export function conPendientes<T extends object>(nombre: string, base: Partial<T>): T {
   return new Proxy(base as T, {
     get(t, p, r) {
       if (p in t) return Reflect.get(t, p, r);
       if (typeof p === "symbol" || p === "then") return undefined;
+      const metodo = `${nombre}.${p}`;
+      if (p.startsWith("listar")) return async () => [];
       return async () => {
-        throw new SinFuenteReal(`${nombre}.${p}`);
+        log.info("sql.sin_fuente", { metodo });
+        return fallo(NO_CONECTADA);
       };
     },
   });

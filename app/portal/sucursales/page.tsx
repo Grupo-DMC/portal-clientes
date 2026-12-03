@@ -32,6 +32,7 @@ export default async function Pagina({ searchParams }: { searchParams: Promise<{
       puede={{ visitas: tienePermiso(ctx, "vis"), tickets: tienePermiso(ctx, "tk") }}
       kInicial={typeof sp.k === "string" ? sp.k : ""}
       idInicial={typeof sp.id === "string" ? sp.id : null}
+      soloLectura={ctx.soloLectura}
     />
   );
 }

@@ -9,8 +9,8 @@ export const metadata = { title: "Credenciales de locales" };
 
 /* Credenciales de locales (prototipo: data-view="credenciales"): las cuentas de
    la empresa del cliente, por tienda y por cuenta, y los roles con sus permisos.
-   Verla exige «cred»; crear y editar cuentas, «usr» (y nunca en la vista
-   cliente del admin). La capa de datos entrega solo las tiendas del alcance y
+   Verla exige «cred»; crear y editar cuentas, «usr»; cambiar el tipo de una
+   cuenta, además «rol» (y nunca en la vista cliente del admin). La capa de datos entrega solo las tiendas del alcance y
    las cuentas que ven alguna de ellas. */
 export default async function Pagina() {
   const ctx = await contextoPortal("/portal/credenciales");
@@ -33,6 +33,7 @@ export default async function Pagina() {
       cliente={nombre}
       marca={normalizar(nombre).replace(/[^a-z0-9]+/g, "") || "local"}
       puedeEditar={!ctx.soloLectura && tienePermiso({ tipo: "cliente", permisos: ctx.permisos }, "usr")}
+      puedeRol={!ctx.soloLectura && tienePermiso({ tipo: "cliente", permisos: ctx.permisos }, "rol")}
     />
   );
 }

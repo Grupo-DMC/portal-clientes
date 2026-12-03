@@ -1,9 +1,11 @@
 "use server";
 import { refresh } from "next/cache";
+import { unstable_rethrow } from "next/navigation";
 import { getRepos } from "@/lib/datos";
 import type { Resultado } from "@/lib/datos/contratos/comun";
 import { SinPermiso, SoloLectura } from "@/lib/datos/errores";
 import type { CambiosCuenta, DatosCliente, DatosCuentaAdm, DatosMall, DatosSucursal } from "@/lib/datos/repos";
+import { log } from "@/lib/log";
 import { exigirContexto } from "@/lib/server/contexto";
 
 // Server Actions de la vista de administración (primera mitad): clientes,
@@ -14,15 +16,27 @@ import { exigirContexto } from "@/lib/server/contexto";
 
 type Ctx = Awaited<ReturnType<typeof exigirContexto>>;
 
+/** Mensaje para cualquier error inesperado: sin detalles internos (quedan en el log). */
+const ERROR_GENERICO = "No pudimos completar la acción. Inténtalo de nuevo en un momento.";
+
+/**
+ * Envoltorio de toda acción del panel: exige admin, corre la acción y, si sale bien,
+ * vuelve a pintar. NUNCA lanza: un error inesperado vuelve como Resultado de fallo
+ * con un mensaje genérico (el detalle queda en el log), para que la pantalla avise.
+ */
 async function accion<T>(fn: (ctx: Ctx) => Promise<Resultado<T>>): Promise<Resultado<T>> {
+  let ctx: Ctx | null = null;
   try {
-    const ctx = await exigirContexto({ tipo: "admin", escritura: true });
+    ctx = await exigirContexto({ tipo: "admin", escritura: true });
     const r = await fn(ctx);
     if (r.ok) refresh();
     return r;
   } catch (e) {
+    // Las señales internas de Next (redirect, notFound) siguen su curso.
+    unstable_rethrow(e);
     if (e instanceof SinPermiso || e instanceof SoloLectura) return { ok: false, error: e.message };
-    throw e;
+    log.error("accion.panel", { usuarioId: ctx?.cuentaId ?? null, err: e });
+    return { ok: false, error: ERROR_GENERICO };
   }
 }
 

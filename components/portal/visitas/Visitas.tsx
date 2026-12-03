@@ -1,6 +1,6 @@
 "use client";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Buscador, Chips, EstadoVacio, MenuFiltros } from "@/components/ui/Barra";
 import { SelectorFechas, textoRango, type Atajo } from "@/components/ui/Fechas";
 import { IcAbajo, IcBuscar, IcCalendario, IcDer, IcIr } from "@/components/ui/Iconos";
@@ -9,6 +9,7 @@ import { paginar, Paginacion } from "@/components/ui/Paginacion";
 import type { Sucursal } from "@/lib/datos/contratos/modulos";
 import { aFecha, deTexto, dmy, hhmm, MESES_L } from "@/lib/datos/reglas/fechas";
 import { claveMall, nombreLocal, normalizar, plural } from "@/lib/datos/reglas/texto";
+import { CargandoSeccion } from "../EstadosCarga";
 import { DiaChip, estadoVisita } from "./comun";
 import { guardarNavVisitas } from "./navegacion";
 
@@ -67,7 +68,10 @@ export function Visitas({ hoy: hoyTxt, marcasCliente, visitas, sucursales, sucur
   // ── Estado (persistido en sessionStorage) ──
   const [vs, setVs] = useState<Estado>(VS0);
   const [listo, setListo] = useState(false);
-  useEffect(() => {
+  // Los filtros guardados se leen antes de pintar (useLayoutEffect): al navegar dentro
+  // del portal no se ve la lista sin filtrar y luego el salto. En una carga completa,
+  // el HTML del servidor muestra el esqueleto hasta leerlos (no conoce la sesión del navegador).
+  useLayoutEffect(() => {
     let e: Estado = VS0;
     try {
       const g = JSON.parse(sessionStorage.getItem(CLAVE) || "null");
@@ -273,6 +277,8 @@ export function Visitas({ hoy: hoyTxt, marcasCliente, visitas, sucursales, sucur
     }
     cuerpo = <div className="vs-list">{it}</div>;
   }
+
+  if (!listo) return <CargandoSeccion titulo="Visitas" kpis={4} />;
 
   return (
     <main className="pc-main">

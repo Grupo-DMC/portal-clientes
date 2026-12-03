@@ -1,7 +1,7 @@
 "use client";
 import { useMemo, useRef, useState } from "react";
 import { quitarLogoCliente, subirLogoCliente } from "@/app/actions/panel/admin";
-import { entrarVistaCliente } from "@/app/actions/panel/vistaCliente";
+import { BotonVerPortal } from "@/components/shell/SelectorVistaCliente";
 import { useTituloPagina } from "@/components/shell/Shell";
 import { Buscador, EstadoVacio, Orden } from "@/components/ui/Barra";
 import { IcDescargar, IcIr, IcIzq } from "@/components/ui/Iconos";
@@ -9,11 +9,11 @@ import { Lista } from "@/components/ui/Lista";
 import { Paginacion, paginar } from "@/components/ui/Paginacion";
 import { useToast } from "@/components/ui/Toast";
 import type { CuentaPortal, RolPortal, SolicitudClaveAdm, SucursalAdm } from "@/lib/datos/contratos/modulos";
-import { deTexto, hace, MESES, MESES_L } from "@/lib/datos/reglas/fechas";
+import { MESES, MESES_L } from "@/lib/datos/reglas/fechas";
 import { iniciales, normalizar, plural } from "@/lib/datos/reglas/texto";
 import Link from "next/link";
-import { AvatarCliente, cmp, descargarCsv, diasDesde, fechaCorta, fmt, Garantia, leerLogo, MarcaPrueba, MenuCliente, MenuSucursal, PillCliente, PillSucursal, ProblemasPill, SIN_VISITA, UltimaVisita, useAccion, useAdmin } from "../comun";
-import { PanelCuenta, CU_EST, alcanceTexto, cuando } from "../cuentas/PanelCuenta";
+import { AvatarCliente, cmp, descargarCsv, diasDesde, fechaCorta, fechaDe, fmt, Garantia, haceTxt, leerLogo, MarcaPrueba, MenuCliente, MenuSucursal, PillCliente, PillSucursal, ProblemasPill, SIN_VISITA, UltimaVisita, useAccion, useAdmin } from "../comun";
+import { PanelCuenta, alcanceTexto, cuando, estadoCuenta, infoRol } from "../cuentas/PanelCuenta";
 import { Apilada, BarrasH, LineaMeses } from "../Graficos";
 
 // Ficha de un cliente (prototipo: data-view="adm-cliente", renderCD): logo,
@@ -22,7 +22,7 @@ import { Apilada, BarrasH, LineaMeses } from "../Graficos";
 
 export const AS_CAB = (anio: string) => ["Sucursal", "Cliente", "Marca", "Código", "Mall", "Comuna", "Región", "Problemas abiertos", `Visitas ${anio}`, "Última visita", "Garantía hasta", "Estado"];
 export const asCsvFilas = (rows: SucursalAdm[], nombreCli: (id: string) => string) =>
-  rows.map((s) => [s.nombre, nombreCli(s.clienteId), s.marca, s.codigo, s.mall ?? "A la calle", s.comuna, s.region, s.problemas.length, s.visitasAnio, s.ultimaVisita ? fechaCorta(s.ultimaVisita) : "", s.garantiaHasta ? fechaCorta(s.garantiaHasta) : "Sin datos", s.estado]);
+  rows.map((s) => [s.nombre, nombreCli(s.clienteId), s.marca, s.codigo, s.mall ?? "A la calle", s.comuna, s.region, s.problemas.length, s.visitasAnio, fechaDe(s.ultimaVisita) ? fechaCorta(s.ultimaVisita) : "", fechaDe(s.garantiaHasta) ? fechaCorta(s.garantiaHasta) : "Sin datos", s.estado]);
 
 /** Orden de sucursales (prototipo: asSort). */
 export function ordenarSucursales(rows: SucursalAdm[], orden: string, nombreCli: (id: string) => string) {
@@ -64,7 +64,7 @@ export function TablaSucursales({ filas, conCliente, lista }: { filas: SucursalA
       flecha={false}
       columnas={[
         { encabezado: "Sucursal", celda: (s) => <><b>{s.nombre}</b>{marcaCod(s)}</> },
-        ...(conCliente ? [{ encabezado: "Cliente", celda: (s: SucursalAdm) => { const c = a.cli(s.clienteId)!; return <span className="as-cli"><AvatarCliente c={c} /><b>{c.nombre}</b></span>; } }] : []),
+        ...(conCliente ? [{ encabezado: "Cliente", celda: (s: SucursalAdm) => { const c = a.cli(s.clienteId); return c ? <span className="as-cli"><AvatarCliente c={c} /><b>{c.nombre}</b></span> : <span className="ms-none">—</span>; } }] : []),
         { encabezado: "Ubicación", clase: "c-mall", celda: (s) => (s.mall ? "En mall" : "A la calle") },
         { encabezado: "Comuna", celda: (s) => <><span>{s.comuna}</span><small>{s.region}</small></> },
         { encabezado: "Problemas", celda: (s) => <ProblemasPill n={s.problemas.length} /> },
@@ -76,17 +76,17 @@ export function TablaSucursales({ filas, conCliente, lista }: { filas: SucursalA
       ]}
       tarjeta={(s) => {
         const c = a.cli(s.clienteId);
-        const old = !!s.ultimaVisita && diasDesde(s.ultimaVisita, hoy) > SIN_VISITA;
+        const old = diasDesde(s.ultimaVisita, hoy) > SIN_VISITA;
         return (
           <>
             <div className="ms-cd-h">
-              <div><b>{s.nombre}</b><small>{conCliente ? `${c?.nombre} · ` : ""}{s.comuna}</small></div>
+              <div><b>{s.nombre}</b><small>{[conCliente ? c?.nombre : "", s.comuna].filter(Boolean).join(" · ")}</small></div>
               <span className="ed-r"><PillSucursal s={s} />{menu(s)}</span>
             </div>
             <div className="ms-cd-m">
               <div><span>Problemas</span><b className={s.problemas.length ? "has" : undefined}>{s.problemas.length}</b></div>
               <div><span>Visitas {anio}</span><b>{s.visitasAnio}</b></div>
-              <div><span>Última visita</span><b className={old ? "ms-old" : undefined}>{s.ultimaVisita ? fechaCorta(s.ultimaVisita) : <span className="ms-dash">—</span>}</b></div>
+              <div><span>Última visita</span><b className={old ? "ms-old" : undefined}>{fechaDe(s.ultimaVisita) ? fechaCorta(s.ultimaVisita) : <span className="ms-dash">—</span>}</b></div>
             </div>
           </>
         );
@@ -117,7 +117,7 @@ export function FichaCliente({ id, cuentas, roles, solicitudes }: Props) {
   const c = a.cli(id)!;
   useTituloPagina(c.nombre);
   const { hoy } = a.datos;
-  const H = deTexto(hoy);
+  const H = fechaDe(hoy) ?? new Date();
   const anio = hoy.slice(0, 4);
   const cur = H.getMonth();
   const sucs = useMemo(() => a.datos.sucursales.filter((s) => s.clienteId === id), [a.datos.sucursales, id]);
@@ -136,12 +136,16 @@ export function FichaCliente({ id, cuentas, roles, solicitudes }: Props) {
 
   // Visitas por mes del año en curso (fechas de las visitas de sus sucursales).
   const porMes = Array(12).fill(0) as number[];
-  for (const s of sucs) for (const f of s.visitasFechas) porMes[Number(f.slice(5, 7)) - 1]++;
+  for (const s of sucs)
+    for (const f of s.visitasFechas ?? []) {
+      const x = fechaDe(f);
+      if (x && String(x.getFullYear()) === anio) porMes[x.getMonth()]++;
+    }
   const hasta = porMes.slice(0, cur + 1);
   const mejor = hasta.indexOf(Math.max(...hasta));
 
   // Cobertura: hace cuánto se visitó cada sucursal.
-  const d = (s: SucursalAdm) => (s.ultimaVisita ? diasDesde(s.ultimaVisita, hoy) : null);
+  const d = (s: SucursalAdm) => { const n = diasDesde(s.ultimaVisita, hoy); return Number.isFinite(n) ? n : null; };
   const tramos: [string, number, string][] = [
     ["Hasta 90 días", sucs.filter((s) => d(s) != null && d(s)! <= 90).length, "#6A1F7E"],
     ["91 a 180 días", sucs.filter((s) => d(s) != null && d(s)! > 90 && d(s)! <= 180).length, "#C39BD3"],
@@ -159,19 +163,25 @@ export function FichaCliente({ id, cuentas, roles, solicitudes }: Props) {
   const pg = paginar(filas, pag.p, pag.n);
 
   const ir = (r: React.RefObject<HTMLHeadingElement | null>) => r.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  const [subiendo, setSubiendo] = useState(false);
   const logo = (f: File | undefined) => {
     setErrLogo("");
     if (!f) return;
+    // leerLogo valida el tipo y el tamaño (hasta 2 MB) en el navegador antes de enviarlo.
     leerLogo(
       f,
       async (url) => {
+        setSubiendo(true);
         const r = await correr(subirLogoCliente(id, url));
+        setSubiendo(false);
         if (r.ok) toast("Logo actualizado");
+        else setErrLogo(r.error);
       },
       setErrLogo
     );
   };
   const activo = c.estado === "activo";
+  const nuevaSucursal = () => (activo ? a.editarSucursal(null, { clienteId: id }) : toast("Activa el cliente para agregarle sucursales."));
 
   return (
     <main className="pc-main">
@@ -181,14 +191,14 @@ export function FichaCliente({ id, cuentas, roles, solicitudes }: Props) {
           <label className="cd-logo" title="Cambiar logo">
             <AvatarCliente c={c} clase="cd-av" />
             <span className="cd-logo-o" aria-hidden="true">{Ic.cam}</span>
-            <input id="cdLogoIn" type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml" hidden aria-label="Subir logo del cliente" onChange={(e) => { logo(e.target.files?.[0]); e.target.value = ""; }} />
+            <input id="cdLogoIn" type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml" hidden disabled={subiendo} aria-label="Subir logo del cliente" onChange={(e) => { logo(e.target.files?.[0]); e.target.value = ""; }} />
           </label>
           <div className="cd-id">
             <h2 className="ms-title">{c.nombre}<PillCliente c={c} />{c.prueba && <MarcaPrueba />}</h2>
-            <p className="pc-sub ms-lead">{c.razonSocial} · RUT {c.rut} · {c.marcas.length > 1 ? c.marcas.join(", ") : "1 marca"}{c.planCalibracion ? " · en plan de calibración" : ""}</p>
+            <p className="pc-sub ms-lead">{[c.razonSocial, c.rut ? `RUT ${c.rut}` : "", (c.marcas ?? []).length > 1 ? c.marcas.join(", ") : (c.marcas ?? []).length === 1 ? "1 marca" : "Sin marcas", c.planCalibracion ? "en plan de calibración" : ""].filter(Boolean).join(" · ")}</p>
             <p className="cd-logo-a">
               <label className="pf-link" htmlFor="cdLogoIn">{c.logo ? "Cambiar logo" : "Subir logo"}</label>
-              {c.logo && <button type="button" className="pf-link" onClick={async () => { const r = await correr(quitarLogoCliente(id)); if (r.ok) toast("Logo quitado"); }}>Quitar logo</button>}
+              {c.logo && <button type="button" className="pf-link" disabled={subiendo} onClick={async () => { setErrLogo(""); const r = await correr(quitarLogoCliente(id)); if (r.ok) toast("Logo quitado"); }}>Quitar logo</button>}
               <span>PNG, JPG, WEBP o SVG de hasta 2 MB. Se ve en el portal del cliente.</span>
             </p>
             <p className="msg" role={errLogo ? "alert" : undefined}>{errLogo}</p>
@@ -199,10 +209,7 @@ export function FichaCliente({ id, cuentas, roles, solicitudes }: Props) {
             </button>
             {/* API: GET /admin/clientes/{id}/sucursales.csv */}
             <button type="button" className="btn-out ms-btn" onClick={() => a.editarCliente(id)}>Editar</button>
-            <form action={entrarVistaCliente} style={{ display: "contents" }}>
-              <input type="hidden" name="cliente" value={id} />
-              <button type="submit" className="btn-pri ms-btn" disabled={!activo} title={activo ? "Ver el portal como lo ve este cliente (solo lectura)" : "El cliente está inactivo"}>Ver su portal</button>
-            </form>
+            <BotonVerPortal clienteId={c.id} deshabilitado={!activo || c.prueba} titulo={!activo ? "El cliente está inactivo" : c.prueba ? "Es un cliente de prueba" : "Ver el portal como lo ve este cliente (solo lectura)"} />
             <MenuCliente c={c} enFicha clase="ed-kb ed-kb-b" />
           </div>
         </div>
@@ -230,18 +237,16 @@ export function FichaCliente({ id, cuentas, roles, solicitudes }: Props) {
       <div className="ad-row ad-r1">
         <section className="card pc-chart" aria-labelledby="cdT1">
           <div className="pc-ch-h"><div><h2 className="pc-h2" id="cdT1">Visitas por mes</h2><div className="pc-sub">{anio}, todas sus sucursales.</div></div><span className="pc-badge">{c.visitasAnio} en el año</span></div>
-          <LineaMeses etiquetas={MESES} nombres={MESES_L} valores={porMes} cur={cur} alto={190} etiqueta={`Visitas por mes de ${c.nombre} en ${anio}`} />
-          <p className="pc-note">
-            {c.visitasAnio ? (
-              <>El mes con más visitas fue <b>{MESES_L[mejor]}</b> ({porMes[mejor]}). {c.ultimaVisita && `La última fue el ${fechaCorta(c.ultimaVisita)}, ${hace(diasDesde(c.ultimaVisita, hoy))}.`}</>
-            ) : (
-              "Este cliente no tiene visitas registradas este año."
-            )}
-          </p>
+          <LineaMeses etiquetas={MESES} nombres={MESES_L} valores={porMes} cur={cur} alto={190} etiqueta={`Visitas por mes de ${c.nombre} en ${anio}`} vacio={{ titulo: "Sin visitas este año", texto: "Este cliente no tiene visitas registradas este año." }} />
+          {hasta.some((v) => v > 0) && (
+            <p className="pc-note">
+              El mes con más visitas fue <b>{MESES_L[mejor]}</b> ({porMes[mejor]}). {fechaDe(c.ultimaVisita) && `La última fue el ${fechaCorta(c.ultimaVisita)}, ${haceTxt(diasDesde(c.ultimaVisita, hoy))}.`}
+            </p>
+          )}
         </section>
         <section className="card pc-chart" aria-labelledby="cdT2">
           <div className="pc-ch-h"><div><h2 className="pc-h2" id="cdT2">Cobertura de visitas</h2><div className="pc-sub">Hace cuánto se visitó cada sucursal.</div></div><span className="pc-badge">{Math.round((tramos[0][1] / tot) * 100)}% al día</span></div>
-          <Apilada tramos={tramos} etiqueta="Cobertura de visitas" />
+          <Apilada tramos={tramos} etiqueta="Cobertura de visitas" vacio={{ titulo: "Sin sucursales", texto: "Cuando tenga sucursales, verás aquí hace cuánto se visitó cada una." }} />
           <p className="pc-note">
             {sucs.length ? (atras ? <><b>{atras}</b> {plural(atras, "sucursal lleva", "sucursales llevan")} más de 6 meses sin visita o nunca se ha visitado.</> : "Todas sus sucursales se visitaron en los últimos 6 meses.") : "Este cliente no tiene sucursales."}
           </p>
@@ -254,14 +259,14 @@ export function FichaCliente({ id, cuentas, roles, solicitudes }: Props) {
           {conPb.length ? (
             <div>
               {conPb.slice(0, 6).map((s) => {
-                const viejo = s.problemas.reduce((x, p) => (p.fecha < x ? p.fecha : x), hoy);
+                const viejo = s.problemas.reduce((x, p) => (fechaDe(p.fecha) && p.fecha < x ? p.fecha : x), hoy);
                 return (
                   <button key={s.id} type="button" className="ad-pb cd-pb" onClick={() => a.verSucursal(s.id, conPb.map((x) => x.id))}>
                     <div className="ad-pb-h">
-                      <span><b>{s.nombre}</b><small>{s.comuna} · el más antiguo {hace(diasDesde(viejo, hoy))}</small></span>
+                      <span><b>{s.nombre}</b><small>{[s.comuna, `el más antiguo ${haceTxt(diasDesde(viejo, hoy))}`].filter(Boolean).join(" · ")}</small></span>
                       <span className="pb-st open">{s.problemas.length} {plural(s.problemas.length, "abierto", "abiertos")}</span>
                     </div>
-                    <div className="ad-pb-t">{s.problemas.map((p, i) => <span key={i}>{p.tipo}</span>)}</div>
+                    <div className="ad-pb-t">{s.problemas.map((p, i) => <span key={i}>{p.tipo || "Problema"}</span>)}</div>
                   </button>
                 );
               })}
@@ -273,14 +278,14 @@ export function FichaCliente({ id, cuentas, roles, solicitudes }: Props) {
         </section>
         <section className="card pc-chart" aria-labelledby="cdT4">
           <div className="pc-ch-h"><div><h2 className="pc-h2" id="cdT4">Sucursales por región</h2><div className="pc-sub">{porReg.length ? `${porReg.length} ${plural(porReg.length, "región", "regiones")} con presencia.` : "Sin sucursales."}</div></div></div>
-          <BarrasH filas={porReg.slice(0, 8).map(([nombre, n]) => ({ nombre, n }))} total={sucs.length} />
+          <BarrasH filas={porReg.slice(0, 8).map(([nombre, n]) => ({ nombre: nombre && nombre !== "—" ? nombre : "Sin región", n }))} total={sucs.length} vacio={{ titulo: "Sin sucursales", texto: "Este cliente aún no tiene sucursales." }} />
         </section>
       </div>
 
       <section className="card" aria-labelledby="cdT5">
         <div className="cd-sh">
           <h2 className="pc-h2" id="cdT5" ref={secSuc}>Sucursales</h2>
-          {activo && <button type="button" className="btn-out sm" onClick={() => a.editarSucursal(null, { clienteId: id })}>+ Nueva sucursal</button>}
+          <button type="button" className="btn-out sm" onClick={nuevaSucursal} aria-disabled={!activo || undefined} title={activo ? undefined : "Activa el cliente para agregarle sucursales."}>+ Nueva sucursal</button>
           <Buscador valor={q} onCambio={(v) => { setQ(v); setPag({ ...pag, p: 1 }); }} placeholder="Buscar sucursal, mall, comuna o código" etiqueta="Buscar sucursal del cliente" atajo={false} />
           <Orden valor={orden} onCambio={(v) => { setOrden(v); setPag({ ...pag, p: 1 }); }} opciones={[["nombre:1", "Nombre (A–Z)"], ["prob:-1", "Más problemas"], ["ult:1", "Visita más antigua"], ["ult:-1", "Visita más reciente"], ["vis:-1", "Más visitas"]]} />
         </div>
@@ -302,10 +307,10 @@ export function FichaCliente({ id, cuentas, roles, solicitudes }: Props) {
                 {ctas.map((u) => (
                   <tr key={u.id} className="ms-row" tabIndex={0} style={{ cursor: "pointer" }} aria-label={`Ver cuenta de ${u.nombre}`} onClick={() => setCuenta({ id: u.id })} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setCuenta({ id: u.id }); } }}>
                     <td><div className="who"><span className="av">{iniciales(u.nombre)}</span><div><b>{u.nombre}</b><small>{u.correo}</small></div></div></td>
-                    <td>{roles.find((r) => r.id === u.rolId)?.nombre ?? "—"}</td>
+                    <td>{infoRol(u, roles).nombre}</td>
                     <td className="c-alc">{alcanceTexto(u)}</td>
                     <td className="c-ing">{cuando(u.ultimoIngreso, hoy)}</td>
-                    <td><span className={"pb-st " + CU_EST[u.estado][0]}>{CU_EST[u.estado][1]}</span></td>
+                    <td><span className={"pb-st " + estadoCuenta(u.estado)[0]}>{estadoCuenta(u.estado)[1]}</span></td>
                   </tr>
                 ))}
               </tbody>

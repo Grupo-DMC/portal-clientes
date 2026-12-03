@@ -163,8 +163,9 @@ export function DetalleVisita({ v, sucursal: s, local, cliente, todas, puedePdf 
             <div className="vd-work">
               <small>{v.motivo}</small>
               {v.trabajos.length ? (
-                v.trabajos.map((t) => (
-                  <div key={t} className="vd-wi">
+                v.trabajos.map((t, i) => (
+                  // Dos trabajos pueden tener el mismo texto: la clave es la posición.
+                  <div key={i} className="vd-wi">
                     {ICHK}
                     <span>{t}</span>
                   </div>
