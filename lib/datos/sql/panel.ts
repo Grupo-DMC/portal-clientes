@@ -10,7 +10,7 @@ import { SinPermiso } from "../errores";
 import type { CambiosCuenta, DatosCuentaAdm, Repos } from "../repos";
 import { credencialesOcultas, nombreLocal } from "../reglas/texto";
 import { contarComercialAdmin, contarComercialCliente } from "./comercial";
-import { bien, F, FH, fallo, filtroAlcance, idNum, mensajeBd, MIN, NO_CONECTADA, num, sid } from "./comun";
+import { bien, F, FH, fallo, filtroAlcance, idNum, mensajeBd, MIN, NO_CONECTADA, num, sid, VISITA_COHERENTE } from "./comun";
 import { cuentasDelPanel } from "./cuentas";
 import { reposNotificacionesSql } from "./notificaciones";
 import { catalogoRegiones } from "./regiones";
@@ -54,15 +54,17 @@ export function reposNavegacionSql(): Repos["navegacion"] {
       // El mismo filtro de alcance para varias columnas, con un solo parámetro.
       const sonda = filtroAlcance(ctx, "§", params);
       const alc = (col: string) => sonda.replace("§", col);
+      // Solo visitas coherentes (su sucursal es del cliente), igual que la lista del portal.
+      const coherente = ` AND ${VISITA_COHERENTE()}`;
       // Cada uno responde 0 por su cuenta si falta su migración.
       const [tickets, comercial] = await Promise.all([contarTicketsVigentesSql(ctx), contarComercialCliente(ctx)]);
       try {
         const [f] = await consultar<{ sucursales: number; visitas: number; trabajos: number }>(
           ambitoCliente(cli),
           `SELECT (SELECT COUNT(*) FROM clientes.sucursal s WHERE s.cliente_id = @cliente AND s.activo = 1${alc("s.id")}) AS sucursales,
-                  (SELECT COUNT(*) FROM tecnico.visita v WHERE v.cliente_id = @cliente AND v.activo = 1${alc("v.sucursal_id")}) AS visitas,
+                  (SELECT COUNT(*) FROM tecnico.visita v WHERE v.cliente_id = @cliente AND v.activo = 1${coherente}${alc("v.sucursal_id")}) AS visitas,
                   (SELECT COUNT(*) FROM tecnico.visita v WHERE v.cliente_id = @cliente AND v.activo = 1 AND v.estado = 'PROGRAMADA'
-                      AND v.fecha_programada >= CAST(SYSDATETIME() AS date) AND v.fecha_programada < DATEADD(day, 7, CAST(SYSDATETIME() AS date))${alc("v.sucursal_id")}) AS trabajos`,
+                      AND v.fecha_programada >= CAST(SYSDATETIME() AS date) AND v.fecha_programada < DATEADD(day, 7, CAST(SYSDATETIME() AS date))${coherente}${alc("v.sucursal_id")}) AS trabajos`,
           params
         );
         return { sucursales: num(f?.sucursales), visitas: num(f?.visitas), ticketsAbiertos: tickets, trabajosSemana: num(f?.trabajos), comercialPendiente: comercial };

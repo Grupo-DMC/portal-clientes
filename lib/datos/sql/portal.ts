@@ -8,7 +8,7 @@ import type { Cliente, EstadoProblema, EstadoSucursal, EstadoVisita, Evidencia, 
 import type { FiltrosVisitas, Repos } from "../repos";
 import { rutEnmascarado, rutNormalizado, rutParaMostrar } from "../reglas/rut";
 import { claveMall, credencialesOcultas, normalizar } from "../reglas/texto";
-import { bien, F, fallo, filtroAlcance, idNum, MIN, num, sid } from "./comun";
+import { bien, F, fallo, filtroAlcance, filtroCoherencia, idNum, MIN, num, sid, VISITA_COHERENTE } from "./comun";
 import { hoyChile } from "./tiempo";
 import { leerAgenda } from "./trabajosAdm";
 
@@ -19,6 +19,8 @@ import { leerAgenda } from "./trabajosAdm";
 //     recibe cliente_id con sp_set_session_context y su RLS filtra),
 //   - y además filtran ellas mismas por cliente_id y por el alcance de la cuenta.
 // El cliente sale del Contexto (la sesión), nunca de un argumento del front.
+// Toda lectura de tecnico.visita exige además VISITA_COHERENTE (comun.ts): una visita
+// cuya sucursal es de otro cliente no existe para el portal.
 
 /** Cliente de la sesión (o el que mira el admin en la vista cliente). null = no hay cliente: no se consulta nada. */
 const clienteDe = (ctx: Contexto): number | null => idNum(ctx.clienteId);
@@ -42,8 +44,8 @@ export async function leerCliente(ctx: Contexto): Promise<Cliente | null> {
             (SELECT COUNT(*) FROM clientes.sucursal s WHERE s.cliente_id = c.id AND s.activo = 1) AS sucursales,
             (SELECT COUNT(*) FROM seguridad.usuario_cliente u WHERE u.cliente_id = c.id AND u.activo = 1) AS cuentas,
             (SELECT COUNT(*) FROM tecnico.visita v WHERE v.cliente_id = c.id AND v.activo = 1 AND v.estado = 'COMPLETADA'
-                AND v.fecha_programada >= DATEFROMPARTS(YEAR(SYSDATETIME()), 1, 1)) AS visitas_anio,
-            (SELECT ${F("MAX(v.fecha_programada)")} FROM tecnico.visita v WHERE v.cliente_id = c.id AND v.activo = 1 AND v.estado = 'COMPLETADA') AS ultima
+                AND v.fecha_programada >= DATEFROMPARTS(YEAR(SYSDATETIME()), 1, 1) AND ${VISITA_COHERENTE()}) AS visitas_anio,
+            (SELECT ${F("MAX(v.fecha_programada)")} FROM tecnico.visita v WHERE v.cliente_id = c.id AND v.activo = 1 AND v.estado = 'COMPLETADA' AND ${VISITA_COHERENTE()}) AS ultima
        FROM clientes.cliente c
       WHERE c.id = @cliente`,
     [["cliente", sql.BigInt, cli]]
@@ -104,9 +106,9 @@ interface FilaSucursal {
 
 const SELECT_SUCURSAL = `SELECT s.id, s.cliente_id, s.nombre, m.nombre AS marca, s.codigo, ml.nombre AS mall,
        s.direccion, ml.direccion AS direccion_mall, s.comuna, s.region,
-       (SELECT ${F("MAX(v.fecha_programada)")} FROM tecnico.visita v WHERE v.sucursal_id = s.id AND v.activo = 1 AND v.estado = 'COMPLETADA') AS ultima,
+       (SELECT ${F("MAX(v.fecha_programada)")} FROM tecnico.visita v WHERE v.sucursal_id = s.id AND v.activo = 1 AND v.estado = 'COMPLETADA' AND ${VISITA_COHERENTE()}) AS ultima,
        (SELECT COUNT(*) FROM tecnico.problema p JOIN tecnico.visita v ON v.id = p.visita_id
-         WHERE v.sucursal_id = s.id AND v.activo = 1 AND p.estado <> 'RESUELTO') AS problemas
+         WHERE v.sucursal_id = s.id AND v.activo = 1 AND p.estado <> 'RESUELTO' AND ${VISITA_COHERENTE()}) AS problemas
   FROM clientes.sucursal s
   JOIN clientes.marca m ON m.id = s.marca_id
   LEFT JOIN clientes.mall ml ON ml.id = s.mall_id`;
@@ -232,7 +234,7 @@ async function hijasDeVisitas(cli: number, ids: string[]) {
          FROM tecnico.visita_trabajo vt
          JOIN tecnico.visita v ON v.id = vt.visita_id
          JOIN tecnico.catalogo_trabajo ct ON ct.codigo = vt.trabajo_codigo
-        WHERE v.cliente_id = @cliente AND v.activo = 1 AND vt.activo = 1
+        WHERE v.cliente_id = @cliente AND v.activo = 1 AND vt.activo = 1 AND ${VISITA_COHERENTE()}
           AND vt.visita_id IN (SELECT CAST([value] AS bigint) FROM OPENJSON(@ids))
         ORDER BY vt.visita_id, vt.orden`,
       params
@@ -243,7 +245,7 @@ async function hijasDeVisitas(cli: number, ids: string[]) {
          FROM tecnico.problema p
          JOIN tecnico.visita v ON v.id = p.visita_id
          JOIN tecnico.catalogo_problema cp ON cp.codigo = p.tipo_codigo
-        WHERE v.cliente_id = @cliente AND v.activo = 1
+        WHERE v.cliente_id = @cliente AND v.activo = 1 AND ${VISITA_COHERENTE()}
           AND p.visita_id IN (SELECT CAST([value] AS bigint) FROM OPENJSON(@ids))
         ORDER BY p.visita_id, p.orden`,
       params
@@ -258,7 +260,8 @@ async function leerVisitas(ctx: Contexto, f: FiltrosVisitas = {}, folio?: string
   const cli = clienteDe(ctx);
   if (!cli) return { filas: [], visitas: [] };
   const params: Parametro[] = [["cliente", sql.BigInt, cli]];
-  let donde = "WHERE v.cliente_id = @cliente AND v.activo = 1";
+  // Una visita con sucursal de otro cliente no sale en la lista ni abre por folio (detalle → 404).
+  let donde = `WHERE v.cliente_id = @cliente AND v.activo = 1 AND ${VISITA_COHERENTE()}`;
   if (folio !== undefined) {
     donde += " AND v.folio = @folio";
     params.push(["folio", sql.VarChar(16), folio.slice(0, 16)]);
@@ -316,18 +319,20 @@ async function leerEvidencia(ctx: Contexto, visitaId: string): Promise<Evidencia
   const id = idNum(visitaId);
   if (!cli || !id) return [];
   const params: Parametro[] = [["cliente", sql.BigInt, cli], ["visita", sql.BigInt, id]];
+  // También la usa el detalle del panel (visitasAdm.ts): ahí no se exige la coherencia.
+  const coherente = filtroCoherencia(ctx);
   const [fotos, videos] = await Promise.all([
     consultar<{ id: string; etiqueta: string | null }>(
       ambitoCliente(cli),
       `SELECT f.id, f.etiqueta FROM tecnico.visita_foto f JOIN tecnico.visita v ON v.id = f.visita_id
-        WHERE v.cliente_id = @cliente AND v.id = @visita AND v.activo = 1 AND f.activo = 1 AND f.interno = 0 AND f.contenido IS NOT NULL
+        WHERE v.cliente_id = @cliente AND v.id = @visita AND v.activo = 1${coherente} AND f.activo = 1 AND f.interno = 0 AND f.contenido IS NOT NULL
         ORDER BY f.orden, f.id`,
       params
     ),
     consultar<{ id: string; etiqueta: string | null; duracion_seg: number | null }>(
       ambitoCliente(cli),
       `SELECT vv.id, vv.etiqueta, vv.duracion_seg FROM tecnico.visita_video vv JOIN tecnico.visita v ON v.id = vv.visita_id
-        WHERE v.cliente_id = @cliente AND v.id = @visita AND v.activo = 1 AND vv.activo = 1 AND vv.interno = 0 AND vv.subida_completa = 1 AND vv.contenido IS NOT NULL
+        WHERE v.cliente_id = @cliente AND v.id = @visita AND v.activo = 1${coherente} AND vv.activo = 1 AND vv.interno = 0 AND vv.subida_completa = 1 AND vv.contenido IS NOT NULL
         ORDER BY vv.orden, vv.id`,
       params
     ),
@@ -344,7 +349,8 @@ async function leerTrabajos(ctx: Contexto, rango?: { desde?: string; hasta?: str
   const cli = clienteDe(ctx);
   if (!cli) return [];
   const params: Parametro[] = [["cliente", sql.BigInt, cli]];
-  let donde = "WHERE v.cliente_id = @cliente AND v.activo = 1 AND v.estado = 'PROGRAMADA'";
+  // Coherente: tampoco se confirma ni se pide otra fecha para una visita con sucursal ajena.
+  let donde = `WHERE v.cliente_id = @cliente AND v.activo = 1 AND v.estado = 'PROGRAMADA' AND ${VISITA_COHERENTE()}`;
   if (soloId !== undefined) {
     donde += " AND v.id = @id";
     params.push(["id", sql.BigInt, soloId]);

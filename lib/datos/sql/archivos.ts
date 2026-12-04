@@ -3,12 +3,13 @@ import sql from "mssql";
 import { AMBITO_ADMIN, ambitoCliente, consultar, type Ambito } from "@/lib/data/contexto";
 import type { Parametro } from "@/lib/data/sql";
 import type { Contexto } from "../contratos/comun";
-import { filtroAlcance, idNum, sid } from "./comun";
+import { filtroAlcance, filtroCoherencia, idNum, sid } from "./comun";
 
 // Bytes de las fotos, videos y firmas de una visita: para verlos en la página, para el
 // acta en PDF y para los ZIP. Solo lo que el cliente puede ver (nunca lo marcado como
-// interno), solo de una visita de SU cliente y dentro del alcance de la cuenta: otra cosa
-// devuelve vacío.
+// interno), solo de una visita de SU cliente, coherente (su sucursal es de ese mismo cliente:
+// VISITA_COHERENTE, comun.ts) y dentro del alcance de la cuenta: otra cosa devuelve vacío.
+// El panel (equipo DMC fuera de la vista cliente) no exige la coherencia: corrige esas visitas.
 
 export interface Archivo {
   id: string;
@@ -17,13 +18,17 @@ export interface Archivo {
   bytes: Buffer;
 }
 
-async function visitaPropia(ctx: Contexto, folio: string): Promise<{ cli: number; id: number } | null> {
+async function visitaPropia(ctx: Contexto, folio: string): Promise<{ cli: number; id: number; coherente: string } | null> {
   const cli = idNum(ctx.clienteId);
   if (!cli) return null;
   const params: Parametro[] = [["cliente", sql.BigInt, cli], ["folio", sql.VarChar(16), folio.slice(0, 16)]];
   const alc = filtroAlcance(ctx, "v.sucursal_id", params);
-  const [v] = await consultar<{ id: string }>(ambitoCliente(cli), `SELECT v.id FROM tecnico.visita v WHERE v.cliente_id = @cliente AND v.folio = @folio AND v.activo = 1${alc}`, params);
-  return v ? { cli, id: Number(v.id) } : null;
+  const [v] = await consultar<{ id: string }>(
+    ambitoCliente(cli),
+    `SELECT v.id FROM tecnico.visita v WHERE v.cliente_id = @cliente AND v.folio = @folio AND v.activo = 1${filtroCoherencia(ctx)}${alc}`,
+    params
+  );
+  return v ? { cli, id: Number(v.id), coherente: filtroCoherencia(ctx, "vi") } : null;
 }
 
 export async function leerFotos(ctx: Contexto, folio: string): Promise<Archivo[]> {
@@ -33,7 +38,7 @@ export async function leerFotos(ctx: Contexto, folio: string): Promise<Archivo[]
     ambitoCliente(v.cli),
     `SELECT f.id, f.etiqueta, f.mime, f.contenido FROM tecnico.visita_foto f
        JOIN tecnico.visita vi ON vi.id = f.visita_id
-      WHERE vi.cliente_id = @cliente AND f.visita_id = @visita AND f.activo = 1 AND f.interno = 0 AND f.contenido IS NOT NULL
+      WHERE vi.cliente_id = @cliente AND f.visita_id = @visita${v.coherente} AND f.activo = 1 AND f.interno = 0 AND f.contenido IS NOT NULL
       ORDER BY f.orden, f.id`,
     [["cliente", sql.BigInt, v.cli], ["visita", sql.BigInt, v.id]]
   );
@@ -47,7 +52,7 @@ export async function leerVideos(ctx: Contexto, folio: string): Promise<Archivo[
     ambitoCliente(v.cli),
     `SELECT vv.id, vv.etiqueta, vv.mime, vv.contenido FROM tecnico.visita_video vv
        JOIN tecnico.visita vi ON vi.id = vv.visita_id
-      WHERE vi.cliente_id = @cliente AND vv.visita_id = @visita AND vv.activo = 1 AND vv.interno = 0 AND vv.subida_completa = 1 AND vv.contenido IS NOT NULL
+      WHERE vi.cliente_id = @cliente AND vv.visita_id = @visita${v.coherente} AND vv.activo = 1 AND vv.interno = 0 AND vv.subida_completa = 1 AND vv.contenido IS NOT NULL
       ORDER BY vv.orden, vv.id`,
     [["cliente", sql.BigInt, v.cli], ["visita", sql.BigInt, v.id]]
   );
@@ -58,8 +63,8 @@ export async function leerVideos(ctx: Contexto, folio: string): Promise<Archivo[
 
 /**
  * Dónde se busca la visita según quién pide. El panel (equipo DMC sin cliente en el
- * contexto) la busca entre todas; cualquier otro, solo entre las de su cliente y las
- * sucursales de su alcance. null = la sesión no tiene de dónde leer.
+ * contexto) la busca entre todas; cualquier otro, solo entre las de su cliente, coherentes
+ * y de las sucursales de su alcance. null = la sesión no tiene de dónde leer.
  */
 function visitaVisible(ctx: Contexto, folio: string): { ambito: Ambito; donde: string; params: Parametro[] } | null {
   const params: Parametro[] = [["folio", sql.VarChar(16), folio.slice(0, 16)]];
@@ -69,7 +74,7 @@ function visitaVisible(ctx: Contexto, folio: string): { ambito: Ambito; donde: s
   if (!cli) return null;
   params.push(["cliente", sql.BigInt, cli]);
   const alc = filtroAlcance(ctx, "v.sucursal_id", params);
-  return { ambito: ambitoCliente(cli), donde: `${donde} AND v.cliente_id = @cliente${alc}`, params };
+  return { ambito: ambitoCliente(cli), donde: `${donde} AND v.cliente_id = @cliente${filtroCoherencia(ctx)}${alc}`, params };
 }
 
 export type TipoMedia = "foto" | "video";

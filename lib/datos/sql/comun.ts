@@ -44,6 +44,26 @@ export function filtroAlcance(ctx: Contexto, columna: string, params: Parametro[
   return ` AND ${columna} IN (SELECT CAST([value] AS bigint) FROM OPENJSON(@alcance))`;
 }
 
+/**
+ * Coherencia de una visita: su sucursal es del MISMO cliente que la visita. Condición SQL
+ * (sin AND delante) sobre el alias `v` de tecnico.visita, o de cualquier fila que tenga
+ * sucursal_id y cliente_id (p. ej. portal.notificacion).
+ *
+ * La base admite una visita con cliente_id de un cliente y sucursal_id de otro (dato mal
+ * cargado en terreno). El cliente nunca debe ver esa visita ni lo que cuelga de ella
+ * (trabajos, problemas, fotos, videos, firma, acta, avisos): saldría «corrupta» (sin local
+ * ni comuna) y mostraría una sucursal ajena. Responde como si no existiera. El panel de
+ * administración NO la filtra: el equipo DMC tiene que verla para corregirla.
+ */
+export const VISITA_COHERENTE = (v = "v") =>
+  `EXISTS (SELECT 1 FROM clientes.sucursal sx WHERE sx.id = ${v}.sucursal_id AND sx.cliente_id = ${v}.cliente_id)`;
+
+/**
+ * ` AND <VISITA_COHERENTE>` para lo que lee el cliente (y la vista cliente); vacío para el
+ * panel (equipo DMC fuera de la vista cliente). Para lecturas que comparten ambos.
+ */
+export const filtroCoherencia = (ctx: Contexto, v = "v"): string => (ctx.tipo === "admin" && !ctx.vistaCliente ? "" : ` AND ${VISITA_COHERENTE(v)}`);
+
 /** Fecha 'YYYY-MM-DD' en SQL. */
 export const F = (col: string) => `CONVERT(varchar(10), ${col}, 23)`;
 /** Fecha y hora 'YYYY-MM-DDTHH:mm:ss' en SQL. */

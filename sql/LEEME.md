@@ -68,7 +68,8 @@ sqlcmd -S <servidor> -d DMC_Core -f 65001 -i sql/<archivo>.sql
 | 2 | `migracion-015-escritura-en-tecnico.sql` | Permisos por columna para agendar/reprogramar/cancelar visitas y cambiar problemas en `tecnico.*` (sin DELETE); bloqueo RLS de escritura cruzada en `tecnico.visita` y `tecnico.problema`; columnas nuevas en `portal.trabajo` (origen, referencia, ticket, título, tareas) | «Migración 015 aplicada.» y que sys_tecnicos siga creando y reprogramando visitas |
 | 3 | `migracion-016-cotizaciones.sql` | Crea `portal.producto` (vacío), `cotizacion`, `cotizacion_item`, `cotizacion_evento`, `v_cotizacion` y el folio único global (`sp_folio_cotizacion`), con RLS | «Migración 016 aplicada.» |
 | 4 | `migracion-017-despachos.sql` | Crea `portal.despacho`, `despacho_item`, `despacho_evento` y la guía global (`sp_folio_guia`), con RLS | «Migración 017 aplicada.» |
-| 5 | `verificar.sql` | Solo lectura. Secciones nuevas 7 (permisos, objetos, bloqueos) y 8 (tickets aislados por cliente) | Todo `OK` |
+| 5 | `migracion-018-corregir-cliente-de-visitas.sql` | **Primero solo muestra** las visitas cuyo `cliente_id` no es el dueño de su sucursal (hoy: V-2026-01032, cargada al cliente 8 con sucursal del 7). Con `@aplicar = 1` las pasa al cliente de la sucursal junto con sus `portal.trabajo`, eventos y avisos, y lo deja registrado en `portal.correccion_visita_cliente` | `visitas_incoherentes = 0` y `trabajos_incoherentes = 0`; «Migración 018 aplicada.» |
+| 6 | `verificar.sql` | Solo lectura. Secciones nuevas 7 (permisos, objetos, bloqueos) y 8 (tickets aislados por cliente) | Todo `OK` |
 
 Dependencias fuera de este repo: los scripts de **sys_tickets** 001 a 004 (la 014 se detiene si faltan) y el esquema
 `tecnico.*` de **sys_tecnicos** con sus triggers (la 015 se detiene si faltan).
@@ -87,12 +88,14 @@ Dependencias fuera de este repo: los scripts de **sys_tickets** 001 a 004 (la 01
 Se revierte **en orden inverso** (cada revertir se niega a correr si hay una migración posterior aplicada):
 
 ```
-017 → 016 → 015 → 014 → 013 → 012 → 011 → 010 → 009 → 008 → 007 → 006 → 005
-sqlcmd -S <servidor> -d DMC_Core -f 65001 -i sql/migracion-017-revertir.sql      # y así hacia atrás
+018 → 017 → 016 → 015 → 014 → 013 → 012 → 011 → 010 → 009 → 008 → 007 → 006 → 005
+sqlcmd -S <servidor> -d DMC_Core -f 65001 -i sql/migracion-018-revertir.sql      # y así hacia atrás
 ```
 
 - Los revertir de tablas **no borran si hay filas** (se detienen con un mensaje). Respáldalas o cambia `@forzar` a 1
   dentro del archivo, sabiendo que es irreversible.
+- `018-revertir` devuelve las visitas, trabajos y avisos que movió la 018 a su cliente anterior (desde
+  `portal.correccion_visita_cliente`) y borra ese registro.
 - `017` y `016-revertir` borran sus tablas y secuencias (la numeración vuelve a 1). `015-revertir` quita la escritura en
   `tecnico.*` y las columnas nuevas de `portal.trabajo`; `014-revertir`, las vistas y los permisos del rol sobre
   `tickets.*` (los sueltos que da sys_tickets siguen). Lo escrito en `tickets.*` y `tecnico.*` no se borra.
