@@ -42,7 +42,7 @@ export function ErrorCarga({ titulo, onReintentar }: { titulo: string; onReinten
   );
 }
 
-/** Esqueleto de una sección mientras llegan los datos (loading.tsx). */
+/** Esqueleto de una sección mientras llegan los datos (loading.tsx). `kpis={0}`: sin fila de indicadores. */
 export function CargandoSeccion({ titulo, kpis = 3 }: { titulo: string; kpis?: number }) {
   return (
     <main className="pc-main" aria-busy="true">
@@ -54,16 +54,18 @@ export function CargandoSeccion({ titulo, kpis = 3 }: { titulo: string; kpis?: n
           </p>
         </div>
       </div>
-      <div className="sk-kpis" style={{ gridTemplateColumns: `repeat(${kpis}, minmax(0, 1fr))` }} aria-hidden="true">
-        {Array.from({ length: kpis }, (_, i) => (
-          <div key={i} className="card sk-kpi">
-            <i className="sk sk-l" />
-            <i className="sk sk-n" />
-            <i className="sk sk-s" />
-          </div>
-        ))}
-      </div>
-      <section className="card" style={{ marginTop: 16 }} aria-hidden="true">
+      {kpis > 0 && (
+        <div className="sk-kpis" style={{ gridTemplateColumns: `repeat(${kpis}, minmax(0, 1fr))` }} aria-hidden="true">
+          {Array.from({ length: kpis }, (_, i) => (
+            <div key={i} className="card sk-kpi">
+              <i className="sk sk-l" />
+              <i className="sk sk-n" />
+              <i className="sk sk-s" />
+            </div>
+          ))}
+        </div>
+      )}
+      <section className="card" style={{ marginTop: kpis > 0 ? 16 : 0 }} aria-hidden="true">
         <i className="sk sk-bar" />
         {Array.from({ length: 5 }, (_, i) => (
           <i key={i} className="sk sk-row" />

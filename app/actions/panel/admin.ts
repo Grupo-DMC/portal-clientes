@@ -1,35 +1,14 @@
 "use server";
-import { refresh } from "next/cache";
-import { getRepos } from "@/lib/datos";
-import type { Resultado } from "@/lib/datos/contratos/comun";
-import { SinPermiso, SoloLectura } from "@/lib/datos/errores";
 import type { CambiosCuenta, DatosCliente, DatosCuentaAdm, DatosMall, DatosSucursal } from "@/lib/datos/repos";
-import { exigirContexto } from "@/lib/server/contexto";
+import { accion, repos, txt } from "./_accion";
 
 // Server Actions de la vista de administración (primera mitad): clientes,
 // sucursales, malls, cuentas del portal y Mi cuenta. Cada una exige un admin
-// fuera de la vista cliente; la capa de datos valida de nuevo y deja la línea
-// en «Mis cambios». Al terminar, refresh() vuelve a pintar la página y los
-// contadores del menú.
+// fuera de la vista cliente (_accion.ts); la capa de datos valida de nuevo y deja
+// la línea en «Mis cambios».
 
-type Ctx = Awaited<ReturnType<typeof exigirContexto>>;
-
-async function accion<T>(fn: (ctx: Ctx) => Promise<Resultado<T>>): Promise<Resultado<T>> {
-  try {
-    const ctx = await exigirContexto({ tipo: "admin", escritura: true });
-    const r = await fn(ctx);
-    if (r.ok) refresh();
-    return r;
-  } catch (e) {
-    if (e instanceof SinPermiso || e instanceof SoloLectura) return { ok: false, error: e.message };
-    throw e;
-  }
-}
-
-const txt = (v: unknown, max: number) => String(v ?? "").trim().slice(0, max);
 const tri = (v: unknown) => (v === true ? true : v === false ? false : null);
 const meses = (v: unknown) => (v === null || v === undefined || v === "" ? null : Number(v));
-const repos = () => getRepos();
 
 // ── Clientes ────────────────────────────────────────────────────────────────
 function datosCliente(x: DatosCliente): DatosCliente {

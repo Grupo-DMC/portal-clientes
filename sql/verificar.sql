@@ -4,14 +4,14 @@
 
    SOLO LECTURA (no crea, no modifica, no borra). Usa dos clientes REALES de la
    base —los dos con más sucursales—, nada de datos de prueba. Corre cada vez
-   que apliques una migración 005 a 013 y antes de activar la 013.
+   que apliques una migración 005 a 017 y antes de activar la 013.
 
    Cada resultado tiene la columna «resultado»: OK, FALLA u OMITIDA (con el
    motivo). TODO debe decir OK; una OMITIDA es normal si el RLS de las tablas
    compartidas aún está apagado (antes de la 013).
 
    Qué comprueba:
-     1  Migraciones aplicadas (005 a 013)
+     1  Migraciones aplicadas (005 a 017)
      2  Cada tabla con datos de cliente: cliente_id NOT NULL, llave foránea a
         clientes.cliente e índice que empieza por cliente_id
      3  No hay filas sin cliente_id ni con un cliente que no existe
@@ -20,6 +20,9 @@
         contexto de cada cliente: el cliente A ve exactamente sus filas y
         ninguna del B (y al revés); sin contexto no ve nada; el admin ve todo
      6  Cada cliente tiene sus roles base (portal.sp_preparar_cliente)
+     7  Tickets, escritura en tecnico.*, cotizaciones y despachos (014 a 017):
+        permisos del rol, objetos nuevos y bloqueos RLS
+     8  portal.v_ticket aísla los tickets de cada cliente
 
    Requisito: correrlo con una cuenta db_owner (para suplantar a la cuenta de
               la app con EXECUTE AS). Cambia @cuenta_app si tu cuenta se llama otro.
@@ -38,7 +41,7 @@ SELECT '1 migraciones' AS seccion, v.n AS version,
        CASE WHEN s.version IS NOT NULL THEN 'OK'
             WHEN v.n = 13 THEN 'OMITIDA (la 013 se aplica después de publicar la app nueva)'
             ELSE 'FALLA: no aplicada' END AS resultado
-  FROM (VALUES (5), (6), (7), (8), (9), (10), (11), (12), (13)) AS v (n)
+  FROM (VALUES (5), (6), (7), (8), (9), (10), (11), (12), (13), (14), (15), (16), (17)) AS v (n)
   LEFT JOIN portal.schema_version s ON s.version = v.n
  ORDER BY v.n;
 
@@ -59,6 +62,12 @@ INSERT INTO @t (esq, tabla, col, acepta_null, politica, hija_de_visita) VALUES
  ('portal','cliente_contador','cliente_id',0,'politica_cliente_portal',0),
  ('portal','trabajo','cliente_id',0,'politica_cliente_portal',0),
  ('portal','trabajo_evento','cliente_id',0,'politica_cliente_portal',0),
+ ('portal','cotizacion','cliente_id',0,'politica_cliente_portal',0),
+ ('portal','cotizacion_item','cliente_id',0,'politica_cliente_portal',0),
+ ('portal','cotizacion_evento','cliente_id',0,'politica_cliente_portal',0),
+ ('portal','despacho','cliente_id',0,'politica_cliente_portal',0),
+ ('portal','despacho_item','cliente_id',0,'politica_cliente_portal',0),
+ ('portal','despacho_evento','cliente_id',0,'politica_cliente_portal',0),
  ('clientes','sucursal','cliente_id',0,'politica_cliente_compartida',0),
  ('clientes','marca','cliente_id',0,'politica_cliente_compartida',0),
  ('clientes','cliente_logo','cliente_id',0,'politica_cliente_compartida',0),
@@ -235,4 +244,132 @@ SELECT '6 clientes sin roles base' AS seccion, COUNT(*) AS clientes_incompletos,
 SELECT '6 cuentas sin portal.cuenta' AS seccion, COUNT(*) AS cuentas,
        CASE WHEN COUNT(*) = 0 THEN 'OK' ELSE 'FALLA: corre la migración 010 con @aplicar = 1' END AS resultado
   FROM seguridad.usuario_cliente u WHERE NOT EXISTS (SELECT 1 FROM portal.cuenta c WHERE c.cuenta_id = u.id);
+
+/* ---- 7 · Permisos y objetos de las migraciones 014 a 017 --------------
+   Se comprueba lo que tiene el ROL sys_clientes_app: los permisos sueltos que
+   sys_tickets le da a la cuenta no cuentan. */
+DECLARE @rol int = DATABASE_PRINCIPAL_ID('sys_clientes_app');
+DECLARE @p TABLE (mig int, objeto sysname, clase varchar(6), permiso varchar(10), columna sysname NULL);
+INSERT INTO @p (mig, objeto, clase, permiso, columna) VALUES
+ (14,'tickets','SCHEMA','SELECT',NULL),
+ (14,'tickets.ticket','OBJECT','INSERT',NULL), (14,'tickets.ticket','OBJECT','UPDATE',NULL),
+ (14,'tickets.ticket_adjunto','OBJECT','INSERT',NULL), (14,'tickets.ticket_adjunto','OBJECT','UPDATE',NULL),
+ (14,'tickets.ticket_evento','OBJECT','INSERT',NULL), (14,'tickets.ticket_comentario','OBJECT','INSERT',NULL),
+ (14,'tickets.ticket_tipo','OBJECT','INSERT',NULL), (14,'tickets.sp_siguiente_folio_ticket','OBJECT','EXECUTE',NULL),
+ (15,'tecnico.visita','OBJECT','INSERT',NULL),
+ (15,'tecnico.visita','OBJECT','UPDATE','estado'), (15,'tecnico.visita','OBJECT','UPDATE','tecnico_id'),
+ (15,'tecnico.visita','OBJECT','UPDATE','tecnico_ayudante_id'), (15,'tecnico.visita','OBJECT','UPDATE','fecha_programada'),
+ (15,'tecnico.visita','OBJECT','UPDATE','hora_programada'), (15,'tecnico.visita','OBJECT','UPDATE','fecha_hasta'),
+ (15,'tecnico.visita','OBJECT','UPDATE','trabajo_solicitado'),
+ (15,'tecnico.visita_estado_historial','OBJECT','INSERT',NULL),
+ (15,'tecnico.visita_estado_historial','OBJECT','UPDATE','motivo'), (15,'tecnico.visita_estado_historial','OBJECT','UPDATE','origen'),
+ (15,'tecnico.visita_estado_historial','OBJECT','UPDATE','usuario_id'),
+ (15,'tecnico.visita_motivo','OBJECT','INSERT',NULL), (15,'tecnico.reagendamiento','OBJECT','INSERT',NULL),
+ (15,'tecnico.visita_ejecucion','OBJECT','UPDATE','hora_termino'),
+ (15,'tecnico.problema','OBJECT','UPDATE','estado'), (15,'tecnico.problema','OBJECT','UPDATE','tipo_codigo'),
+ (15,'tecnico.problema','OBJECT','UPDATE','resuelto_en'),
+ (15,'tecnico.problema_historial','OBJECT','INSERT',NULL),
+ (15,'tecnico.problema_visita_resolucion','OBJECT','INSERT',NULL),
+ (15,'tecnico.problema_visita_resolucion','OBJECT','UPDATE','resultado'),
+ (15,'tecnico.problema_visita_resolucion','OBJECT','UPDATE','respondido_en'),
+ (16,'portal.producto','OBJECT','INSERT',NULL), (16,'portal.producto','OBJECT','UPDATE',NULL),
+ (16,'portal.cotizacion','OBJECT','INSERT',NULL), (16,'portal.cotizacion','OBJECT','UPDATE',NULL),
+ (16,'portal.cotizacion_item','OBJECT','INSERT',NULL), (16,'portal.cotizacion_evento','OBJECT','INSERT',NULL),
+ (16,'portal.sp_folio_cotizacion','OBJECT','EXECUTE',NULL),
+ (17,'portal.despacho','OBJECT','INSERT',NULL), (17,'portal.despacho','OBJECT','UPDATE',NULL),
+ (17,'portal.despacho_item','OBJECT','INSERT',NULL), (17,'portal.despacho_evento','OBJECT','INSERT',NULL),
+ (17,'portal.sp_folio_guia','OBJECT','EXECUTE',NULL);
+
+SELECT '7 permisos del rol' AS seccion, e.mig AS migracion, e.objeto, e.permiso, e.columna,
+       CASE WHEN NOT EXISTS (SELECT 1 FROM portal.schema_version s WHERE s.version = e.mig) THEN 'FALLA: migración no aplicada'
+            WHEN EXISTS (SELECT 1 FROM sys.database_permissions p
+                          WHERE p.grantee_principal_id = @rol AND p.state = 'G' AND p.permission_name COLLATE DATABASE_DEFAULT = e.permiso COLLATE DATABASE_DEFAULT
+                            AND (   (e.clase = 'SCHEMA' AND p.class = 3 AND p.major_id = SCHEMA_ID(e.objeto))
+                                 OR (e.clase = 'OBJECT' AND p.class = 1 AND p.major_id = OBJECT_ID(e.objeto)
+                                     AND (p.minor_id = 0 OR p.minor_id = COLUMNPROPERTY(OBJECT_ID(e.objeto), e.columna, 'ColumnId')))))
+            THEN 'OK' ELSE 'FALLA: falta el permiso' END AS resultado
+  FROM @p e ORDER BY e.mig, e.objeto, e.permiso, e.columna;
+
+-- La app no borra nada en las tablas de otros sistemas.
+SELECT '7 sin DELETE ajeno' AS seccion, COUNT(*) AS permisos_delete,
+       CASE WHEN COUNT(*) = 0 THEN 'OK' ELSE 'FALLA: el rol tiene DELETE en tickets.* o tecnico.*' END AS resultado
+  FROM sys.database_permissions p
+  LEFT JOIN sys.objects o ON p.class = 1 AND o.object_id = p.major_id
+ WHERE p.grantee_principal_id = @rol AND p.permission_name = 'DELETE' AND p.state IN ('G', 'W')
+   AND (   (p.class = 1 AND o.schema_id IN (SCHEMA_ID('tickets'), SCHEMA_ID('tecnico')))
+        OR (p.class = 3 AND p.major_id IN (SCHEMA_ID('tickets'), SCHEMA_ID('tecnico'))));
+
+SELECT '7 secreto de credenciales' AS seccion,
+       CASE WHEN OBJECT_ID('tickets.credencial_local') IS NULL THEN 'OMITIDA (no existe la tabla)'
+            WHEN EXISTS (SELECT 1 FROM sys.database_permissions p
+                          WHERE p.grantee_principal_id = @rol AND p.class = 1 AND p.state = 'D' AND p.permission_name = 'SELECT'
+                            AND p.major_id = OBJECT_ID('tickets.credencial_local')
+                            AND p.minor_id = COLUMNPROPERTY(OBJECT_ID('tickets.credencial_local'), 'secreto_cifrado', 'ColumnId'))
+            THEN 'OK' ELSE 'FALLA: falta el DENY sobre secreto_cifrado' END AS resultado;
+
+SELECT '7 objetos' AS seccion, v.objeto,
+       CASE WHEN OBJECT_ID(v.objeto) IS NOT NULL THEN 'OK' ELSE 'FALLA: no existe' END AS resultado
+  FROM (VALUES ('portal.v_ticket'), ('portal.v_ticket_movimiento'), ('portal.tg_trabajo_referencias'),
+               ('portal.producto'), ('portal.v_cotizacion'), ('portal.seq_cotizacion'), ('portal.seq_solicitud'),
+               ('portal.seq_guia'), ('portal.tg_cotizacion_mismo_cliente'), ('portal.tg_despacho_mismo_cliente')) AS v (objeto);
+
+SELECT '7 columnas de portal.trabajo' AS seccion, v.col,
+       CASE WHEN COL_LENGTH('portal.trabajo', v.col) IS NOT NULL THEN 'OK' ELSE 'FALLA: no existe' END AS resultado
+  FROM (VALUES ('origen'), ('referencia'), ('ticket_id'), ('titulo'), ('tareas'), ('agendado_por')) AS v (col);
+
+SELECT '7 folio de visita' AS seccion, QUOTENAME(SCHEMA_NAME(s.schema_id)) + N'.' + QUOTENAME(s.name) AS secuencia,
+       CASE WHEN EXISTS (SELECT 1 FROM sys.database_permissions p
+                          WHERE p.grantee_principal_id = @rol AND p.class = 1 AND p.major_id = s.object_id
+                            AND p.permission_name = 'UPDATE' AND p.state = 'G')
+            THEN 'OK' ELSE 'FALLA: sin UPDATE sobre la secuencia' END AS resultado
+  FROM sys.sequences s
+ CROSS JOIN (SELECT d.definition FROM sys.default_constraints d
+               JOIN sys.columns c ON c.object_id = d.parent_object_id AND c.column_id = d.parent_column_id
+              WHERE d.parent_object_id = OBJECT_ID('tecnico.visita') AND c.name = 'folio') AS f
+ WHERE CHARINDEX(QUOTENAME(s.name) COLLATE DATABASE_DEFAULT, f.definition COLLATE DATABASE_DEFAULT) > 0;
+
+SELECT '7 bloqueo RLS' AS seccion, v.tabla, v.esperados,
+       (SELECT COUNT(*) FROM sys.security_predicates pr JOIN sys.security_policies sp ON sp.object_id = pr.object_id
+         WHERE sp.name = 'politica_cliente_compartida' AND sp.schema_id = SCHEMA_ID('portal')
+           AND pr.target_object_id = OBJECT_ID(v.tabla) AND pr.predicate_type_desc = 'BLOCK') AS encontrados,
+       CASE WHEN (SELECT COUNT(*) FROM sys.security_predicates pr JOIN sys.security_policies sp ON sp.object_id = pr.object_id
+                   WHERE sp.name = 'politica_cliente_compartida' AND sp.schema_id = SCHEMA_ID('portal')
+                     AND pr.target_object_id = OBJECT_ID(v.tabla) AND pr.predicate_type_desc = 'BLOCK') = v.esperados
+            THEN 'OK' ELSE 'FALLA: faltan predicados de bloqueo (015)' END AS resultado
+  FROM (VALUES ('tecnico.visita', 2), ('tecnico.problema', 1)) AS v (tabla, esperados);
+
+/* ---- 8 · portal.v_ticket aísla por cliente (vía el RLS de clientes.sucursal) */
+IF OBJECT_ID('portal.v_ticket') IS NULL
+    SELECT '8 tickets por cliente' AS seccion, 'FALLA: no existe portal.v_ticket (014)' AS resultado;
+ELSE
+BEGIN
+    DECLARE @res3 TABLE (ambito nvarchar(20), vista nvarchar(200), esperado bigint, obtenido bigint, estado nvarchar(200));
+    DECLARE @amb3 nvarchar(20), @cli3 bigint, @vista sysname, @esp3 bigint, @obt3 bigint;
+    DECLARE c8 CURSOR LOCAL FAST_FORWARD FOR
+        SELECT a.ambito, a.cli, v.vista FROM (VALUES (N'cliente A', @A), (N'cliente B', @B)) AS a (ambito, cli)
+         CROSS JOIN (VALUES (N'portal.v_ticket'), (N'portal.v_ticket_movimiento')) AS v (vista);
+    OPEN c8; FETCH NEXT FROM c8 INTO @amb3, @cli3, @vista;
+    WHILE @@FETCH_STATUS = 0
+    BEGIN
+        SET @sqlx = N'SELECT @n = COUNT_BIG(*) FROM ' + @vista + N' WHERE cliente_id = @c';
+        EXEC sys.sp_executesql @sqlx, N'@n bigint OUTPUT, @c bigint', @n = @esp3 OUTPUT, @c = @cli3;
+        -- Sin filtro en la consulta: es el RLS el que debe dejar solo las filas del cliente.
+        SET @sqlx = N'EXECUTE AS USER = N''' + REPLACE(@cuenta_app, N'''', N'''''') + N'''; EXEC sp_set_session_context N''cliente_id'', @c, 0; EXEC sp_set_session_context N''es_admin'', NULL, 0;'
+                  + N' SELECT @n = COUNT_BIG(*) FROM ' + @vista + N'; REVERT; EXEC sp_set_session_context N''cliente_id'', NULL, 0;';
+        BEGIN TRY
+            EXEC sys.sp_executesql @sqlx, N'@n bigint OUTPUT, @c bigint', @n = @obt3 OUTPUT, @c = @cli3;
+            INSERT INTO @res3 VALUES (@amb3, @vista, @esp3, @obt3,
+                CASE WHEN @activa2 = 0 THEN N'OMITIDA (RLS apagado: politica_cliente_compartida)' WHEN @obt3 = @esp3 THEN N'OK' ELSE N'FALLA' END);
+        END TRY
+        BEGIN CATCH
+            REVERT;
+            INSERT INTO @res3 VALUES (@amb3, @vista, @esp3, NULL, N'FALLA: ' + LEFT(ERROR_MESSAGE(), 150));
+        END CATCH;
+        FETCH NEXT FROM c8 INTO @amb3, @cli3, @vista;
+    END;
+    CLOSE c8; DEALLOCATE c8;
+
+    SELECT '8 tickets por cliente' AS seccion, ambito, vista, esperado AS filas_esperadas, obtenido AS filas_vistas, estado AS resultado
+      FROM @res3 ORDER BY ambito, vista;
+END;
 GO

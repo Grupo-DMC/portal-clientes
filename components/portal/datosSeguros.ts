@@ -1,4 +1,4 @@
-// Trabajos planificados, cotizaciones y despachos tal como lleguen de la API,
+// Tickets, trabajos planificados, cotizaciones y despachos tal como lleguen de la API,
 // revisados campo por campo antes de pintarlos. Mientras producción entregue
 // datos vacíos o incompletos, nada de esto puede tumbar la pantalla:
 //   - un array que no es array (null, undefined, un objeto) → [];
@@ -9,7 +9,7 @@
 //   - un estado u origen desconocido → se conserva tal cual: la pantalla lo
 //     muestra con una etiqueta neutra.
 // Funciones puras: sirven en el servidor y en el navegador.
-import type { Cotizacion, Despacho, ItemCotizacion, Trabajo } from "@/lib/datos/contratos/modulos";
+import type { Cotizacion, Despacho, ItemCotizacion, Ticket, Trabajo } from "@/lib/datos/contratos/modulos";
 
 type O = Record<string, unknown>;
 const obj = (v: unknown): O | null => (v && typeof v === "object" && !Array.isArray(v) ? (v as O) : null);
@@ -124,7 +124,8 @@ export function normalizarCotizaciones(v: unknown): Cotizacion[] {
         observaciones: txt(o.observaciones),
         aprobacion: ap && apF ? { fecha: apF, por: txt(ap.por), oc: txt(ap.oc), horario: txt(ap.horario) } : null,
         rechazo: re && reF ? { fecha: reF, motivo: txt(re.motivo), comentario: txt(re.comentario) } : null,
-        anulacion: an && anF ? { fecha: anF } : null,
+        anulacion: an && anF ? { fecha: anF, por: txt(an.por) } : null,
+        recordado: fechaHoraSegura(o.recordado) || null,
         solicitud: so ? { que: textos(so.que), detalle: txt(so.detalle), cuando: txt(so.cuando), por: txt(so.por) } : null,
       },
     ];
@@ -149,6 +150,9 @@ export function normalizarDespachos(v: unknown): Despacho[] {
         sucursalId: txt(o.sucursalId) || null,
         estado: txt(o.estado) as Despacho["estado"],
         fecha: fechaHoraSegura(o.fecha) || null,
+        agendado: fechaHoraSegura(o.agendado) || null,
+        salio: fechaHoraSegura(o.salio) || null,
+        confirmado: fechaHoraSegura(o.confirmado) || null,
         franja: txt(o.franja),
         transporte: txt(o.transporte),
         seguimiento: txt(o.seguimiento),
@@ -157,6 +161,50 @@ export function normalizarDespachos(v: unknown): Despacho[] {
         problema: pr ? { tipo: txt(pr.tipo) || "Problema", detalle: txt(pr.detalle), resuelto: fechaHoraSegura(pr.resuelto) || null, nota: txt(pr.nota) } : null,
         items: items(o.items),
         trabajoId: txt(o.trabajoId) || null,
+      },
+    ];
+  });
+}
+
+/** Tickets: sin equipo (o con todos sus campos vacíos) → null («Por confirmar»); sin técnico → null; estado o prioridad desconocidos se conservan. */
+export function normalizarTickets(v: unknown): Ticket[] {
+  const vistos = new Set<string>();
+  return arr(v).flatMap((x, i) => {
+    const o = obj(x);
+    if (!o) return [];
+    let id = txt(o.id) || `${SIN_FOLIO}t${i}`;
+    if (vistos.has(id)) id = `${SIN_FOLIO}t${i}`;
+    vistos.add(id);
+    const eq = obj(o.equipo);
+    const co = obj(o.contacto);
+    const equipo = { modelo: txt(eq?.modelo), ubicacion: txt(eq?.ubicacion), serie: txt(eq?.serie) };
+    const movimientos = arr(o.movimientos).flatMap((m) => {
+      const mo = obj(m);
+      if (!mo) return [];
+      const texto = txt(mo.texto);
+      const fecha = fechaHoraSegura(mo.fecha);
+      if (!texto && !fecha) return [];
+      const dmc = txt(mo.mensajeDmc);
+      return [{ fecha, texto: texto || "Movimiento", ...(dmc ? { mensajeDmc: dmc } : {}) }];
+    });
+    return [
+      {
+        id,
+        clienteId: txt(o.clienteId),
+        sucursalId: txt(o.sucursalId),
+        equipo: equipo.modelo || equipo.ubicacion || equipo.serie ? equipo : null,
+        tipos: textos(o.tipos),
+        prioridad: txt(o.prioridad) as Ticket["prioridad"],
+        estado: txt(o.estado) as Ticket["estado"],
+        creado: fechaHoraSegura(o.creado),
+        resuelto: fechaHoraSegura(o.resuelto) || null,
+        tecnico: persona(o.tecnico),
+        contacto: { nombre: txt(co?.nombre), telefono: txt(co?.telefono) },
+        descripcion: txt(o.descripcion),
+        solucion: txt(o.solucion) || null,
+        porNombre: txt(o.porNombre),
+        adjuntos: Math.max(0, Math.floor(n0(o.adjuntos))),
+        movimientos,
       },
     ];
   });

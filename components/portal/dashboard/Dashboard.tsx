@@ -2,6 +2,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMemo, useRef, useState } from "react";
+import { Selector } from "@/components/ui/Selector";
 import type { EstadoSucursal, Garantia } from "@/lib/datos/contratos/modulos";
 import { deTexto, DIA_MS, fechaLarga } from "@/lib/datos/reglas/fechas";
 import { iniciales, nombreLocal, normalizar, plural } from "@/lib/datos/reglas/texto";
@@ -24,6 +25,7 @@ export interface SucursalDash {
 
 interface Props {
   hoy: string;
+  /** Línea sobre el nombre: «Hola, Sofía» para la cuenta del cliente; «Portal de Puma» en la vista cliente del admin. */
   saludo: string;
   cliente: { nombre: string; razonSocial: string; rut: string; logo: string | null; marcas: string[] } | null;
   sucursales: SucursalDash[];
@@ -172,7 +174,7 @@ export function Dashboard({ hoy: hoyTxt, saludo, cliente, sucursales, visitas, g
             {cliente?.logo ? <img src={cliente.logo} alt={`Logo de ${cliente.nombre}`} /> : iniciales(cliente?.nombre ?? "").slice(0, 2)}
           </div>
           <div style={{ minWidth: 0 }}>
-            <div className="pc-hi">Hola, {saludo}</div>
+            <div className="pc-hi">{saludo}</div>
             <h2 className="pc-name">{cliente?.nombre}</h2>
             <div className="pc-legal">
               <b>{cliente?.razonSocial}</b>
@@ -262,17 +264,21 @@ export function Dashboard({ hoy: hoyTxt, saludo, cliente, sucursales, visitas, g
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
               <input type="search" placeholder="Buscar sucursal o comuna" aria-label="Buscar sucursal o comuna" value={q} onChange={(e) => setQ(e.target.value)} />
             </label>
-            <select
-              className="pc-sort"
-              aria-label="Ordenar sucursales"
-              value={["nombre:1", "nombre:-1", "comuna:1", "tickets:-1"].includes(valorOrden) ? valorOrden : undefined}
-              onChange={(e) => { const [k, d] = e.target.value.split(":"); setOrden(k as Orden); setDir(Number(d)); }}
-            >
-              <option value="nombre:1">Sucursal A–Z</option>
-              <option value="nombre:-1">Sucursal Z–A</option>
-              <option value="comuna:1">Comuna A–Z</option>
-              <option value="tickets:-1">Más tickets primero</option>
-            </select>
+            <div className="pc-orden">
+              <Selector
+                className="bar"
+                etiqueta="Ordenar sucursales"
+                placeholder="Ordenar"
+                valor={valorOrden}
+                onCambio={(v) => { const [k, d] = v.split(":"); setOrden(k as Orden); setDir(Number(d)); }}
+                opciones={[
+                  { valor: "nombre:1", texto: "Sucursal A–Z" },
+                  { valor: "nombre:-1", texto: "Sucursal Z–A" },
+                  { valor: "comuna:1", texto: "Comuna A–Z" },
+                  { valor: "tickets:-1", texto: "Más tickets primero" },
+                ]}
+              />
+            </div>
           </div>
         </div>
         <table className="pc-tbl">

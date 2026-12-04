@@ -132,6 +132,23 @@ function normalizar(d: Crudo): void {
   completar(d.COTIZ);
   completar(d.DESP);
   d.$saDe = saDe;
+
+  // En el prototipo los problemas de cada sucursal (SUC_ADM[].prob y .res) son
+  // los mismos objetos de PB_ALL (JS:5444); al extraerlos a JSON quedaron como
+  // copias. Se reenlazan por id para que editar un problema se vea en el
+  // dashboard, en Sucursales y en Malls (JS:5604-5605 los mueve entre prob y res).
+  const pb = new Map<string, Crudo>(((d.PB_ALL ?? []) as Crudo[]).map((p) => [p.id, p]));
+  const enlazar = (lista: Crudo[] | undefined) => (lista ?? []).map((p) => (p?.id != null && pb.get(p.id)) || p);
+  for (const s of d.SUC_ADM as Crudo[]) {
+    s.prob = enlazar(s.prob);
+    s.res = enlazar(s.res);
+  }
+
+  // TP_OTROS guarda «otra fecha» como texto («Motivo: … · prefieren …», JS:7040);
+  // TRABAJOS y el repo usan { fecha, motivo } (cliente.ts: pedirOtraFecha).
+  for (const t of (d.TP_OTROS ?? []) as Crudo[]) {
+    if (typeof t.pedido === "string") t.pedido = { fecha: "", motivo: t.pedido.replace(/^\s*Motivo:\s*/i, "").trim() };
+  }
 }
 
 const clave = "__dmcAlmacenDemo";

@@ -8,7 +8,7 @@ import type { Contexto, Permiso } from "../contratos/comun";
 import type { BandejaNotif, Notificacion, PreferenciasNotif } from "../contratos/modulos";
 import type { Repos } from "../repos";
 import { iniciales } from "../reglas/texto";
-import { bien, FH, fallo, filtroAlcance, idNum, num, sid } from "./comun";
+import { bien, FH, fallo, filtroAlcance, idNum, num, sid, VISITA_COHERENTE } from "./comun";
 
 // La campana (portal.notificacion, notificacion_lectura y notificacion_preferencia).
 //
@@ -19,7 +19,9 @@ import { bien, FH, fallo, filtroAlcance, idNum, num, sid } from "./comun";
 // Los avisos de visitas no los genera sys_tecnicos: al abrir la campana se anotan, una
 // sola vez cada uno (clave natural `ref`), los hechos reales recientes del cliente:
 // visitas completadas y problemas en los últimos 7 días, y fechas que DMC propone.
-// Nada se inventa: sin hechos, la campana sale vacía.
+// Nada se inventa: sin hechos, la campana sale vacía. Una visita con sucursal de otro
+// cliente (VISITA_COHERENTE, comun.ts) no genera avisos, y un aviso cuya sucursal no es
+// del cliente no se muestra.
 
 export const modoNotif = (ctx: Contexto): ModoNotif => (ctx.tipo === "admin" && !ctx.vistaCliente ? "admin" : "cliente");
 
@@ -54,7 +56,7 @@ async function sincronizarAvisos(cli: number): Promise<void> {
          JOIN tecnico.tecnico t ON t.id = v.tecnico_id
          JOIN clientes.sucursal s ON s.id = v.sucursal_id
          LEFT JOIN tecnico.visita_ejecucion e ON e.visita_id = v.id
-        WHERE v.cliente_id = @cliente AND v.activo = 1 AND v.estado = 'COMPLETADA'
+        WHERE v.cliente_id = @cliente AND v.activo = 1 AND v.estado = 'COMPLETADA' AND ${VISITA_COHERENTE()}
           AND v.fecha_programada >= DATEADD(day, -7, CAST(SYSDATETIME() AS date))
           AND NOT EXISTS (SELECT 1 FROM portal.notificacion n WHERE n.cliente_id = v.cliente_id AND n.destino = 'CLIENTE' AND n.evento = 'completa' AND n.ref = CONCAT('vis:', v.folio));
 
@@ -67,7 +69,7 @@ async function sincronizarAvisos(cli: number): Promise<void> {
          JOIN clientes.sucursal s ON s.id = v.sucursal_id
          LEFT JOIN tecnico.visita_ejecucion e ON e.visita_id = v.id
          CROSS APPLY (SELECT COUNT(*) AS n FROM tecnico.problema p WHERE p.visita_id = v.id) pr
-        WHERE v.cliente_id = @cliente AND v.activo = 1 AND v.estado = 'COMPLETADA' AND pr.n > 0
+        WHERE v.cliente_id = @cliente AND v.activo = 1 AND v.estado = 'COMPLETADA' AND pr.n > 0 AND ${VISITA_COHERENTE()}
           AND v.fecha_programada >= DATEADD(day, -7, CAST(SYSDATETIME() AS date))
           AND NOT EXISTS (SELECT 1 FROM portal.notificacion n WHERE n.cliente_id = v.cliente_id AND n.destino = 'CLIENTE' AND n.evento = 'problema' AND n.ref = CONCAT('prob:', v.folio));
 
@@ -79,7 +81,7 @@ async function sincronizarAvisos(cli: number): Promise<void> {
          JOIN clientes.sucursal s ON s.id = v.sucursal_id
          JOIN tecnico.catalogo_motivo cm ON cm.codigo = v.motivo_codigo
          LEFT JOIN portal.trabajo tr ON tr.visita_id = v.id
-        WHERE v.cliente_id = @cliente AND v.activo = 1 AND v.estado = 'PROGRAMADA' AND ISNULL(tr.estado, 'prop') = 'prop'
+        WHERE v.cliente_id = @cliente AND v.activo = 1 AND v.estado = 'PROGRAMADA' AND ISNULL(tr.estado, 'prop') = 'prop' AND ${VISITA_COHERENTE()}
           AND v.fecha_programada >= CAST(SYSDATETIME() AS date) AND v.fecha_programada <= DATEADD(day, 30, CAST(SYSDATETIME() AS date))
           AND NOT EXISTS (SELECT 1 FROM portal.notificacion n WHERE n.cliente_id = v.cliente_id AND n.destino = 'CLIENTE' AND n.evento = 'trabajo' AND n.ref = CONCAT('tp:', v.id));`,
       p
@@ -111,6 +113,8 @@ async function listar(ctx: Contexto): Promise<Notificacion[]> {
     await sincronizarAvisos(cli);
     params.push(["cliente", sql.BigInt, cli]);
     donde = `WHERE n.cliente_id = @cliente AND n.destino = 'CLIENTE' AND (n.evento <> 'mio' OR (n.autor_tipo = @tipo AND n.autor_id = @cuenta))`;
+    // Avisos ya anotados de una visita con sucursal de otro cliente: no se muestran.
+    donde += ` AND (n.sucursal_id IS NULL OR ${VISITA_COHERENTE("n")})`;
     donde += filtroAlcance(ctx, "n.sucursal_id", params).replace(/^ AND (.+)$/, " AND (n.sucursal_id IS NULL OR $1)");
   }
   const filas = await consultar<FilaNotif>(

@@ -5,10 +5,11 @@ import { Buscador, Chips, EstadoVacio, MenuFiltros, Orden } from "@/components/u
 import { IcDescargar } from "@/components/ui/Iconos";
 import { Kpis, type DefKpi } from "@/components/ui/Kpis";
 import { Paginacion, paginar } from "@/components/ui/Paginacion";
+import { Selector } from "@/components/ui/Selector";
 import { useToast } from "@/components/ui/Toast";
 import type { SucursalAdm } from "@/lib/datos/contratos/modulos";
 import { claveMall, normalizar, plural } from "@/lib/datos/reglas/texto";
-import { cmp, descargarCsv, diasDesde, ESTADO_SUC, fechaCorta, SIN_VISITA, useAdmin } from "../comun";
+import { cmp, descargarCsv, diasDesde, ESTADO_SUC, fechaCorta, fechaDe, SIN_VISITA, useAdmin } from "../comun";
 import { AS_CAB, asCsvFilas, ordenarSucursales, TablaSucursales } from "../clientes/FichaCliente";
 
 // Sucursales de todos los clientes (prototipo: data-view="adm-sucursales",
@@ -35,7 +36,7 @@ export function Sucursales({ mallInicial }: { mallInicial: string | null }) {
   }, [mallInicial, router]);
   const cambia = (x: Partial<typeof F0>, pagina = true) => setF((y) => ({ ...y, ...x, ...(pagina ? { pagina: 1 } : {}) }));
 
-  const sinVis = (s: SucursalAdm) => !s.ultimaVisita || diasDesde(s.ultimaVisita, hoy) > SIN_VISITA;
+  const sinVis = (s: SucursalAdm) => !fechaDe(s.ultimaVisita) || diasDesde(s.ultimaVisita, hoy) > SIN_VISITA;
   const kpis: (DefKpi & { f: (s: SucursalAdm) => boolean })[] = [
     { clave: "sinpb", etiqueta: "Sin problemas", color: "var(--green)", f: (s) => !s.problemas.length && s.estado !== "inactiva", valor: 0 },
     { clave: "conpb", etiqueta: "Con problemas abiertos", color: "var(--red)", f: (s) => s.problemas.length > 0, valor: 0, alerta: true, sub: `${sucursales.reduce((x, s) => x + s.problemas.length, 0)} problemas en total` },
@@ -86,10 +87,7 @@ export function Sucursales({ mallInicial }: { mallInicial: string | null }) {
   const sel = (id: string, etiqueta: string, valor: string, todos: string, opciones: [string, string][], onCambio: (v: string) => void) => (
     <>
       <label className="ms-fl" htmlFor={id}>{etiqueta}</label>
-      <select id={id} className={valor ? "on" : undefined} value={valor} onChange={(e) => onCambio(e.target.value)}>
-        <option value="">{todos}</option>
-        {opciones.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-      </select>
+      <Selector id={id} etiqueta={etiqueta} className={valor ? "on" : undefined} valor={valor} onCambio={onCambio} placeholder={todos} opciones={[{ valor: "", texto: todos }, ...opciones.map(([v, l]) => ({ valor: v, texto: l }))]} />
     </>
   );
 
@@ -98,7 +96,7 @@ export function Sucursales({ mallInicial }: { mallInicial: string | null }) {
       <div className="ms-head">
         <div>
           <h2 className="ms-title">Sucursales</h2>
-          <p className="pc-sub ms-lead">{act} sucursales activas de {nCli} clientes, en {nMalls} malls.</p>
+          <p className="pc-sub ms-lead">{act} {plural(act, "sucursal activa", "sucursales activas")} de {nCli} {plural(nCli, "cliente", "clientes")}, en {nMalls} {plural(nMalls, "mall", "malls")}.</p>
         </div>
         <div className="ed-hb">
           <button type="button" className="btn-out ms-btn" onClick={() => descargarCsv(`sucursales-${fechaCorta(hoy).replace(/\//g, "-")}.csv`, AS_CAB(hoy.slice(0, 4)), asCsvFilas(filas, nombreCli), toast)}>
@@ -123,7 +121,7 @@ export function Sucursales({ mallInicial }: { mallInicial: string | null }) {
           <Orden valor={f.orden} onCambio={(v) => cambia({ orden: v })} opciones={[["cli:1", "Cliente (A–Z)"], ["nombre:1", "Sucursal (A–Z)"], ["prob:-1", "Más problemas"], ["ult:1", "Visita más antigua"], ["ult:-1", "Visita más reciente"], ["vis:-1", "Más visitas"]]} />
         </div>
         <Chips chips={chips} onQuitar={(k) => cambia({ [k]: "" })} onLimpiar={limpiar} />
-        {filas.length ? <TablaSucursales filas={pg.visibles} conCliente lista={filas.map((s) => s.id)} /> : <EstadoVacio titulo="No hay sucursales con esos criterios" onLimpiar={limpiar} />}
+        {filas.length ? <TablaSucursales filas={pg.visibles} conCliente lista={filas.map((s) => s.id)} /> : sucursales.length ? <EstadoVacio titulo="No hay sucursales con esos criterios" onLimpiar={limpiar} /> : <EstadoVacio titulo="Aún no hay sucursales">Crea la primera con «+ Nueva sucursal».</EstadoVacio>}
         <Paginacion total={filas.length} pagina={pg.pagina} porPagina={f.por} onPagina={(p) => cambia({ pagina: p }, false)} onPorPagina={(n) => cambia({ por: n })} />
       </section>
     </main>

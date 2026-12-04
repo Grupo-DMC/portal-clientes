@@ -1,7 +1,7 @@
-// Trazo de la firma del acta. En el demo no hay imagen real: el prototipo
-// (vdFirma) dibuja un trazo a partir del folio para ilustrar que hay firma.
-// Lo usan la página de detalle (SVG) y el PDF del acta (PNG con sharp), para
-// que se vea la misma firma en los dos.
+// Trazo de muestra de la firma, SOLO para el modo demo: el prototipo (vdFirma)
+// dibuja un trazo a partir del folio para ilustrar que hay firma. Lo usa
+// demo/muestras.ts (PNG con sharp) para la página y el PDF. Con datos reales se
+// muestra la imagen guardada en la base y, si no la hay, se dice: nunca un trazo.
 
 export const FIRMA_VIEWBOX = "0 0 220 70";
 

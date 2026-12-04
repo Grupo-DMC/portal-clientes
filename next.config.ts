@@ -33,6 +33,11 @@ const nextConfig: NextConfig = {
     "/api/portal/visitas/[folio]/acta": ["./public/DMC-logo.png", "./public/fonts/*.ttf"],
     "/api/panel/visitas/[folio]/acta": ["./public/DMC-logo.png", "./public/fonts/*.ttf"],
   },
+  // Las Server Actions reciben el logo del cliente (y la foto de perfil) como data URL en
+  // base64: hasta 3 MB de imagen son ~4 MB de cuerpo. El servidor lo deja en WebP de 256 px.
+  experimental: {
+    serverActions: { bodySizeLimit: "4mb" },
+  },
   poweredByHeader: false,
   // El ícono es app/icon.svg; algunos navegadores piden igual /favicon.ico.
   async rewrites() {

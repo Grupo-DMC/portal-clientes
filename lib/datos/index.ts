@@ -2,7 +2,7 @@ import "server-only";
 import { fuenteDatos } from "@/lib/modo";
 import { reposDemo } from "./demo/repos";
 import { reposSql } from "./sql";
-import type { Repos } from "./repos";
+import type { ReposApp } from "./repos";
 import { ahoraChile, hoyChile } from "./sql/tiempo";
 
 // Punto único de acceso a los datos. Las pantallas, Server Actions y Route
@@ -10,15 +10,15 @@ import { ahoraChile, hoyChile } from "./sql/tiempo";
 // (lib/modo.ts). Para conectar SQL Server se agrega lib/datos/sql/ con las
 // mismas interfaces y se elige aquí: nada más cambia.
 
-let cache: Repos | null = null;
+let cache: ReposApp | null = null;
 
-export function getRepos(): Repos {
+export function getRepos(): ReposApp {
   const fuente = fuenteDatos(); // lanza con un mensaje claro si la configuración no es válida
   cache ??= fuente === "demo" ? reposDemo() : reposSql();
   return cache;
 }
 
-export type { Repos } from "./repos";
+export type { Repos, ReposApp } from "./repos";
 
 /** «Hoy» del sistema como "AAAA-MM-DD": DEMO_HOY en el demo (25-11-2026 por defecto). */
 export async function hoySistema(): Promise<string> {

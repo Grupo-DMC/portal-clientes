@@ -21,9 +21,10 @@ import { SelectorFechas } from "@/components/ui/Fechas";
 import { MenuAcciones, type AccionMenu } from "@/components/ui/Menus";
 import { DialogoConfirmacion, Modal } from "@/components/ui/Modal";
 import { PanelLateral } from "@/components/ui/PanelLateral";
+import { Selector } from "@/components/ui/Selector";
 import { useToast } from "@/components/ui/Toast";
 import type { Resultado } from "@/lib/datos/contratos/comun";
-import type { ClienteAdm, MallAdm, SucursalAdm } from "@/lib/datos/contratos/modulos";
+import type { ClienteAdm, CuentaPortal, MallAdm, SucursalAdm } from "@/lib/datos/contratos/modulos";
 import { aFecha, deTexto, dmy, DIA_MS, hace, MESES } from "@/lib/datos/reglas/fechas";
 import { iniciales, plural } from "@/lib/datos/reglas/texto";
 
@@ -36,10 +37,34 @@ export const SIN_VISITA = 180;
 export const MES3 = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
 export const ESTADO_SUC: Record<string, [string, string]> = { activa: ["ok", "Activa"], observaciones: ["obs", "Con observaciones"], inactiva: ["off", "Inactiva"] };
 
-export const fmt = (n: number) => n.toLocaleString("es-CL", { maximumFractionDigits: 1 });
-export const fechaCorta = (iso: string) => dmy(deTexto(iso));
-export const diasDesde = (iso: string, hoy: string) => Math.round((+deTexto(hoy) - +deTexto(iso)) / DIA_MS);
-export const cmp = (a: string, b: string) => a.localeCompare(b, "es", { sensitivity: "base" });
+export const fmt = (n: number) => (Number.isFinite(n) ? n.toLocaleString("es-CL", { maximumFractionDigits: 1 }) : "0");
+
+/**
+ * Fecha de los datos ("AAAA-MM-DD", "AAAA-MM-DDTHH:mm[:ss]", con o sin
+ * milisegundos o zona) → Date local; null si viene vacía o no es una fecha.
+ * Con datos reales pueden llegar null, "" o formatos inesperados: nunca NaN.
+ */
+export function fechaDe(v: string | null | undefined): Date | null {
+  if (!v) return null;
+  const m = /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2}))?)?/.exec(String(v));
+  if (!m) return null;
+  const f = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), Number(m[4] ?? 0), Number(m[5] ?? 0), Number(m[6] ?? 0));
+  return isNaN(+f) ? null : f;
+}
+/** 25/11/2026, o «—» si la fecha no sirve. */
+export const fechaCorta = (iso: string | null | undefined) => {
+  const f = fechaDe(iso);
+  return f ? dmy(f) : "—";
+};
+/** Días entre la fecha y hoy (NaN si alguna no sirve: las comparaciones dan false). */
+export const diasDesde = (iso: string | null | undefined, hoy: string) => {
+  const f = fechaDe(iso), h = fechaDe(hoy);
+  if (!f || !h) return NaN;
+  return Math.round((+new Date(h.getFullYear(), h.getMonth(), h.getDate()) - +new Date(f.getFullYear(), f.getMonth(), f.getDate())) / DIA_MS);
+};
+/** «hoy», «ayer», «hace N días»; vacío si no hay dato. */
+export const haceTxt = (n: number) => (Number.isFinite(n) ? hace(Math.max(0, n)) : "");
+export const cmp = (a: string | null | undefined, b: string | null | undefined) => String(a ?? "").localeCompare(String(b ?? ""), "es", { sensitivity: "base" });
 
 /** Descarga un CSV (separado por «;», con BOM para Excel). */
 export function descargarCsv(nombre: string, cab: string[], filas: (string | number)[][], toast: (m: string) => void) {
@@ -60,7 +85,7 @@ export function descargarCsv(nombre: string, cab: string[], filas: (string | num
 }
 
 // ── Avatares y pills ────────────────────────────────────────────────────────
-const inicialesCli = (n: string) => iniciales(n.replace(/[^\p{L}\p{N}\s]/gu, " ")).slice(0, 2) || "#";
+const inicialesCli = (n: string | null | undefined) => iniciales(String(n ?? "").replace(/[^\p{L}\p{N}\s]/gu, " ")).slice(0, 2) || "#";
 
 /** Logo del cliente o sus iniciales (prototipo: cliAv). */
 export function AvatarCliente({ c, clase, tip }: { c: Pick<ClienteAdm, "nombre" | "logo">; clase?: string; tip?: boolean }) {
@@ -79,12 +104,12 @@ export { MarcaPrueba };
 
 /** Última visita: fecha y «hace N días» (en ámbar si pasaron más de 6 meses). */
 export function UltimaVisita({ iso, hoy }: { iso: string | null; hoy: string }) {
-  if (!iso) return <span className="ms-none">Sin visitas</span>;
+  if (!fechaDe(iso)) return <span className="ms-none">Sin visitas</span>;
   const n = diasDesde(iso, hoy);
   return (
     <>
       <span>{fechaCorta(iso)}</span>
-      <small className={n > SIN_VISITA ? "ms-old" : undefined}>{hace(n)}</small>
+      <small className={n > SIN_VISITA ? "ms-old" : undefined}>{haceTxt(n)}</small>
     </>
   );
 }
@@ -92,9 +117,9 @@ export function UltimaVisita({ iso, hoy }: { iso: string | null; hoy: string }) 
 export const ProblemasPill = ({ n }: { n: number }) => (n ? <span className="as-pb">{n} {plural(n, "abierto", "abiertos")}</span> : <span className="as-pb z">Sin problemas</span>);
 
 export function Garantia({ s, hoy }: { s: SucursalAdm; hoy: string }) {
-  if (!s.garantiaHasta) return <span className="as-gar s">Sin datos</span>;
-  const g = deTexto(s.garantiaHasta);
-  return s.garantiaHasta >= hoy ? <span className="as-gar v">Hasta {MES3[g.getMonth()]} {g.getFullYear()}</span> : <span className="as-gar s">Vencida</span>;
+  const g = fechaDe(s.garantiaHasta);
+  if (!g || !s.garantiaHasta) return <span className="as-gar s">Sin datos</span>;
+  return s.garantiaHasta.slice(0, 10) >= hoy ? <span className="as-gar v">Hasta {MES3[g.getMonth()]} {g.getFullYear()}</span> : <span className="as-gar s">Vencida</span>;
 }
 
 // ── Datos y contexto ────────────────────────────────────────────────────────
@@ -128,20 +153,39 @@ export function useAdmin(): Editores {
   return c;
 }
 
-/** Ejecuta una Server Action: avisa el error general con un toast y devuelve el resultado. */
+/** Mensaje cuando la acción no responde (red caída, error del servidor). */
+export const ERROR_ACCION = "No pudimos completar la acción. Revisa tu conexión e intenta de nuevo.";
+
+/**
+ * Ejecuta una Server Action: si falla sin errores por campo (p. ej. «todavía no
+ * está conectada…») o revienta, avisa con un toast y devuelve un fallo; quien
+ * llama deja el panel abierto y revierte lo que haya cambiado antes de tiempo.
+ */
 export function useAccion() {
   const toast = useToast();
   return async <T,>(p: Promise<Resultado<T>>): Promise<Resultado<T>> => {
-    const r = await p;
-    if (!r.ok && !r.campos) toast(r.error);
+    let r: Resultado<T>;
+    try {
+      r = await p;
+    } catch {
+      r = { ok: false, error: ERROR_ACCION };
+    }
+    if (!r || typeof r !== "object") r = { ok: false, error: ERROR_ACCION };
+    if (!r.ok && !(r.campos && Object.values(r.campos).some(Boolean))) toast(r.error || ERROR_ACCION);
     return r;
   };
 }
 
-const enfocarError = (raiz: HTMLElement | null) => setTimeout(() => raiz?.querySelector<HTMLElement>(".input.err, select.err")?.focus(), 30);
+const enfocarError = (raiz: HTMLElement | null) => setTimeout(() => raiz?.querySelector<HTMLElement>(".input.err")?.focus(), 30);
 const inp = (err?: string) => "input" + (err ? " err" : "");
+/** Opciones de los campos «sin indicar / sí / no» de clientes y sucursales. */
+const OPC_TRI = [{ valor: "", texto: "Sin indicar" }, { valor: "si", texto: "Sí" }, { valor: "no", texto: "No" }];
 
-export function ProveedorAdmin({ datos, children, sucursalInicial }: { datos: DatosAdmin; children: React.ReactNode; sucursalInicial?: string | null }) {
+/**
+ * `cuentas` (opcional) afina el aviso de «¿Desactivar cliente?»: solo cuentan
+ * las que no están suspendidas (prototipo L8214). Sin la lista se usa el total.
+ */
+export function ProveedorAdmin({ datos, children, sucursalInicial, cuentas }: { datos: DatosAdmin; children: React.ReactNode; sucursalInicial?: string | null; cuentas?: CuentaPortal[] }) {
   const toast = useToast();
   const router = useRouter();
   const correr = useAccion();
@@ -173,7 +217,7 @@ export function ProveedorAdmin({ datos, children, sucursalInicial }: { datos: Da
       if (t === "cli") {
         const c = mapas.cli.get(id);
         const r = await correr(activarCliente(id));
-        if (r.ok) toast(`${c?.nombre} activo${r.datos.sucursales ? ` · ${r.datos.sucursales} ${plural(r.datos.sucursales, "sucursal reactivada", "sucursales reactivadas")}` : ""}`);
+        if (r.ok) toast(`${c?.nombre ?? "Cliente"} activo${r.datos.sucursales ? ` · ${r.datos.sucursales} ${plural(r.datos.sucursales, "sucursal reactivada", "sucursales reactivadas")}` : ""}`);
       } else if (t === "suc") {
         const r = await correr(activarSucursal(id));
         if (r.ok) toast(r.datos.aviso ?? "Sucursal activa");
@@ -191,7 +235,7 @@ export function ProveedorAdmin({ datos, children, sucursalInicial }: { datos: Da
     if (t === "cli") {
       const c = mapas.cli.get(id);
       const r = await correr(desactivarCliente(id, conSuc));
-      if (r.ok) toast(`${c?.nombre} quedó inactivo${r.datos.sucursales ? ` junto a ${r.datos.sucursales} ${plural(r.datos.sucursales, "sucursal", "sucursales")}` : ""}`);
+      if (r.ok) toast(`${c?.nombre ?? "El cliente"} quedó inactivo${r.datos.sucursales ? ` junto a ${r.datos.sucursales} ${plural(r.datos.sucursales, "sucursal", "sucursales")}` : ""}`);
     } else if (t === "suc") {
       const r = await correr(desactivarSucursal(id));
       if (r.ok) toast("Sucursal desactivada");
@@ -206,13 +250,14 @@ export function ProveedorAdmin({ datos, children, sucursalInicial }: { datos: Da
       const c = mapas.cli.get(conf.id);
       if (!c) return null;
       const act = datos.sucursales.filter((s) => s.clienteId === c.id && s.estado !== "inactiva").length;
+      const ctas = cuentas ? cuentas.filter((u) => u.clienteId === c.id && u.estado !== "suspendida").length : (c.cuentasActivas ?? c.cuentas);
       return {
         titulo: `¿Desactivar ${c.nombre}?`,
         ok: "Desactivar cliente",
         cuerpo: (
           <>
             <p>Deja de contarse como cliente activo y no se le pueden agendar visitas nuevas. Su historial se conserva.</p>
-            {c.cuentas > 0 && <p>{c.cuentas === 1 ? "Su cuenta" : `Sus ${c.cuentas} cuentas`} del portal no podrán entrar mientras esté inactivo.</p>}
+            {ctas > 0 && <p>{ctas === 1 ? "Su cuenta" : `Sus ${ctas} cuentas`} del portal no podrán entrar mientras esté inactivo.</p>}
             {act > 0 && (
               <label>
                 <input type="checkbox" checked={conSuc} onChange={(e) => setConSuc(e.target.checked)} />
@@ -234,7 +279,7 @@ export function ProveedorAdmin({ datos, children, sucursalInicial }: { datos: Da
         ok: "Desactivar sucursal",
         cuerpo: (
           <>
-            <p>La sucursal de {mapas.cli.get(s.clienteId)?.nombre} deja de verse en su portal y no se le pueden agendar visitas. Su historial se conserva.</p>
+            <p>La sucursal{mapas.cli.get(s.clienteId) ? ` de ${mapas.cli.get(s.clienteId)!.nombre}` : ""} deja de verse en su portal y no se le pueden agendar visitas. Su historial se conserva.</p>
             {s.problemas.length > 0 && (
               <p>
                 Tiene <b>{s.problemas.length} {plural(s.problemas.length, "problema abierto", "problemas abiertos")}</b>: {plural(s.problemas.length, "sigue abierto", "siguen abiertos")} hasta que se resuelvan.
@@ -360,7 +405,7 @@ function PanelSucursal({ s, lista, onMover, onCerrar }: { s: SucursalAdm; lista:
   const anio = hoy.slice(0, 4);
   const enSuFicha = typeof location !== "undefined" && location.pathname === `/panel/clientes/${s.clienteId}`;
   const ult = s.ultimaVisita ? diasDesde(s.ultimaVisita, hoy) : null;
-  const g = s.garantiaHasta ? deTexto(s.garantiaHasta) : null;
+  const g = fechaDe(s.garantiaHasta);
   return (
     <PanelLateral
       abierto
@@ -371,14 +416,14 @@ function PanelSucursal({ s, lista, onMover, onCerrar }: { s: SucursalAdm; lista:
           <PillSucursal s={s} />
         </>
       }
-      subtitulo={`${c?.nombre ?? ""}${c && c.marcas.length > 1 ? " · " + s.marca : ""} · ${s.comuna}, ${s.region}`}
+      subtitulo={[c?.nombre, c && c.marcas.length > 1 ? s.marca : "", [s.comuna, s.region && s.region !== "—" ? s.region : ""].filter(Boolean).join(", ")].filter(Boolean).join(" · ")}
       etiquetaCerrar="Cerrar detalle"
       anterior={{ onClick: () => onMover(lista[i - 1]), deshabilitado: i <= 0, etiqueta: "Sucursal anterior" }}
       siguiente={{ onClick: () => onMover(lista[i + 1]), deshabilitado: i < 0 || i >= lista.length - 1, etiqueta: "Sucursal siguiente" }}
       accionesCabecera={<MenuSucursal s={s} enPanel clase="pc-ib ed-shkb" />}
       pie={
         <>
-          <button type="button" className="btn-out" onClick={() => ir(`/panel/visitas?sucursal=${s.id}`)}>
+          <button type="button" className="btn-out" onClick={() => { onCerrar(); ir(`/panel/visitas?sucursal=${s.id}`); }}>
             Ver visitas
           </button>
           {!enSuFicha && (
@@ -401,13 +446,13 @@ function PanelSucursal({ s, lista, onMover, onCerrar }: { s: SucursalAdm; lista:
           <div className="as-plist">
             {s.problemas
               .slice()
-              .sort((x, y) => x.fecha.localeCompare(y.fecha))
+              .sort((x, y) => (x.fecha ?? "").localeCompare(y.fecha ?? ""))
               .map((p, k) => {
                 const dd = diasDesde(p.fecha, hoy);
                 return (
                   <div key={k} className="as-pi">
-                    <div className="as-pi-h"><b>{p.tipo}</b><span className="pb-st open">{dd > 30 ? dd + " días" : "Abierto"}</span></div>
-                    <small>{p.folio} · {fechaCorta(p.fecha)} · {hace(dd)}</small>
+                    <div className="as-pi-h"><b>{p.tipo || "Problema"}</b><span className="pb-st open">{dd > 30 ? dd + " días" : "Abierto"}</span></div>
+                    <small>{[p.folio, fechaDe(p.fecha) ? fechaCorta(p.fecha) : "", haceTxt(dd)].filter(Boolean).join(" · ")}</small>
                     {p.nota && <q>{p.nota}</q>}
                   </div>
                 );
@@ -420,15 +465,15 @@ function PanelSucursal({ s, lista, onMover, onCerrar }: { s: SucursalAdm; lista:
       <section className="vs-sec">
         <h3><i>2</i>Datos de la sucursal</h3>
         <dl className="ms-dl">
-          <div><dt>Cliente</dt><dd>{c?.nombre}</dd></div>
-          <div><dt>Marca</dt><dd>{s.marca}</dd></div>
+          <div><dt>Cliente</dt><dd>{c?.nombre ?? "—"}</dd></div>
+          <div><dt>Marca</dt><dd>{s.marca || "—"}</dd></div>
           <div><dt>Ubicación</dt><dd>{s.mall ?? "A la calle"}</dd></div>
           <div><dt>Código</dt><dd>{s.codigo ? <span className="ms-code">{s.codigo}</span> : <span className="ms-dash">Sin código</span>}</dd></div>
-          <div><dt>Comuna</dt><dd>{s.comuna}</dd></div>
-          <div><dt>Región</dt><dd>{s.region}</dd></div>
+          <div><dt>Comuna</dt><dd>{s.comuna || "—"}</dd></div>
+          <div><dt>Región</dt><dd>{s.region || "—"}</dd></div>
           {s.direccion && <div><dt>Dirección</dt><dd>{s.direccion}</dd></div>}
           {s.telefono && <div><dt>Teléfono</dt><dd>+56 {s.telefono}</dd></div>}
-          {s.instalacion && <div><dt>Instalación</dt><dd>{fechaCorta(s.instalacion)}</dd></div>}
+          {fechaDe(s.instalacion) && <div><dt>Instalación</dt><dd>{fechaCorta(s.instalacion)}</dd></div>}
           {s.remota != null && <div><dt>Remota</dt><dd>{s.remota ? "Sí" : "No"}</dd></div>}
         </dl>
         {s.notas && <p className="ed-note"><b>Notas.</b> {s.notas}</p>}
@@ -497,7 +542,8 @@ function FormCliente({ id, onCerrar }: { id: string | null; onCerrar: () => void
       garantiaMeses: f.gar.trim() ? (/^\d+$/.test(f.gar.trim()) ? Number(f.gar) : -1) : null,
       estado: f.estado as "activo" | "inactivo",
       notas: f.notas,
-      logo,
+      // El logo viaja solo si cambió (undefined = no se toca): no se reenvía una imagen que ya está guardada.
+      ...(logo !== (c?.logo ?? null) ? { logo } : {}),
     };
     setEnviando(true);
     const r = id ? await correr(actualizarCliente(id, datos)) : await correr(crearCliente(datos));
@@ -570,9 +616,7 @@ function FormCliente({ id, onCerrar }: { id: string | null; onCerrar: () => void
           <h3><i>2</i>Planes</h3>
           <div className="g2">
             <Fila etiqueta={<>En plan de calibración {O}</>} htmlFor="edCPlan" ayuda="Si está en plan, todas sus sucursales lo están. Si no, cada sucursal puede estarlo por su cuenta.">
-              <select className="input" id="edCPlan" value={f.plan} onChange={(e) => set("plan")(e.target.value)}>
-                <option value="">Sin indicar</option><option value="si">Sí</option><option value="no">No</option>
-              </select>
+              <Selector className="input" id="edCPlan" etiqueta="En plan de calibración" valor={f.plan} onCambio={set("plan")} opciones={OPC_TRI} />
             </Fila>
             <Fila etiqueta={<>Garantía, en meses {O}</>} htmlFor="edCGar" error={err.garantiaMeses} ayuda="Cubre todos sus locales desde la instalación de cada uno. Un local con garantía propia manda sobre esta.">
               <input className={inp(err.garantiaMeses)} id="edCGar" type="number" inputMode="numeric" min={1} max={120} value={f.gar} onChange={(e) => set("gar")(e.target.value)} placeholder="12" />
@@ -620,7 +664,7 @@ function FormSucursal({ inicial, onCerrar, onCreada, onNuevoMall }: { inicial: {
     region: s?.region && s.region !== "—" ? s.region : "Metropolitana",
     codigo: s?.codigo ?? "",
     tel: s?.telefono ?? "",
-    inst: s?.instalacion ?? "",
+    inst: fechaDe(s?.instalacion) ? s!.instalacion!.slice(0, 10) : "",
     remota: triVal(s?.remota ?? null),
     gar: s?.garantiaMeses != null ? String(s.garantiaMeses) : "",
     plan: triVal(s?.planPropio ?? null),
@@ -729,15 +773,10 @@ function FormSucursal({ inicial, onCerrar, onCreada, onNuevoMall }: { inicial: {
           <h3><i>1</i>Cliente y marca</h3>
           <div className="g2">
             <Fila etiqueta="Cliente" htmlFor="edSCli" error={err.clienteId} ayuda={c ? (id ? "Para pasarla a otro cliente, desactívala y crea una nueva." : c.sucursales ? `Ya tiene ${c.sucursales} ${plural(c.sucursales, "sucursal", "sucursales")}.` : "Será su primera sucursal.") : undefined}>
-              <select className={inp(err.clienteId)} id="edSCli" value={f.cli} disabled={!!id} onChange={(e) => set("cli")(e.target.value)}>
-                <option value="">Elige el cliente</option>
-                {clis.map((x) => <option key={x.id} value={x.id}>{x.nombre}</option>)}
-              </select>
+              <Selector className={inp(err.clienteId)} id="edSCli" etiqueta="Cliente" invalido={!!err.clienteId} valor={f.cli} disabled={!!id} onCambio={set("cli")} placeholder="Elige el cliente" opciones={[{ valor: "", texto: "Elige el cliente" }, ...clis.map((x) => ({ valor: x.id, texto: x.nombre }))]} />
             </Fila>
             <Fila etiqueta="Marca" htmlFor="edSMar">
-              <select className="input" id="edSMar" value={f.marca} disabled={!c || c.marcas.length < 2} onChange={(e) => set("marca")(e.target.value)}>
-                {c ? c.marcas.map((x) => <option key={x} value={x}>{x}</option>) : <option value="">Elige primero el cliente</option>}
-              </select>
+              <Selector className="input" id="edSMar" etiqueta="Marca" valor={f.marca} disabled={!c || c.marcas.length < 2} onCambio={set("marca")} placeholder="Elige la marca" opciones={c ? c.marcas.map((x) => ({ valor: x, texto: x })) : [{ valor: "", texto: "Elige primero el cliente" }]} />
             </Fila>
           </div>
         </section>
@@ -746,11 +785,19 @@ function FormSucursal({ inicial, onCerrar, onCreada, onNuevoMall }: { inicial: {
           <div className="ed-form">
             <div className="g2">
               <Fila etiqueta={<>Mall {O}</>} htmlFor="edSMall" error={err.mallId}>
-                <select className={inp(err.mallId)} id="edSMall" value={f.mall} onChange={(e) => elegirMall(e.target.value)}>
-                  <option value="">Sin mall (a la calle)</option>
-                  {malls.map((x) => <option key={x.id} value={x.id}>{x.nombre}{"estado" in x && x.estado !== "activo" ? " (inactivo)" : ""}</option>)}
-                  <option value="__new">+ Agregar un mall nuevo…</option>
-                </select>
+                <Selector
+                  className={inp(err.mallId)}
+                  id="edSMall"
+                  etiqueta="Mall"
+                  invalido={!!err.mallId}
+                  valor={f.mall}
+                  onCambio={elegirMall}
+                  opciones={[
+                    { valor: "", texto: "Sin mall (a la calle)" },
+                    ...malls.map((x) => ({ valor: x.id, texto: x.nombre + ("estado" in x && x.estado !== "activo" ? " (inactivo)" : "") })),
+                    { valor: "__new", texto: "+ Agregar un mall nuevo…" },
+                  ]}
+                />
               </Fila>
               <Fila etiqueta="Nombre de la sucursal" htmlFor="edSNom" error={err.nombre}>
                 <input className={inp(err.nombre)} id="edSNom" value={f.nombre} onChange={(e) => set("nombre")(e.target.value)} maxLength={80} autoComplete="off" />
@@ -778,9 +825,7 @@ function FormSucursal({ inicial, onCerrar, onCreada, onNuevoMall }: { inicial: {
                 <datalist id="edComunas">{comunas.map((k) => <option key={k} value={k} />)}</datalist>
               </Fila>
               <Fila etiqueta="Región" htmlFor="edSReg" error={err.region}>
-                <select className={inp(err.region)} id="edSReg" value={f.region} disabled={!!m} onChange={(e) => set("region")(e.target.value)}>
-                  {a.datos.regiones.map((r) => <option key={r} value={r}>{r}</option>)}
-                </select>
+                <Selector className={inp(err.region)} id="edSReg" etiqueta="Región" invalido={!!err.region} valor={f.region} disabled={!!m} onCambio={set("region")} placeholder="Elige la región" opciones={a.datos.regiones.map((r) => ({ valor: r, texto: r }))} />
               </Fila>
             </div>
             <div className="g2">
@@ -801,20 +846,18 @@ function FormSucursal({ inicial, onCerrar, onCreada, onNuevoMall }: { inicial: {
                 <label id="edSInstL">Fecha de instalación {O}</label>
                 <SelectorFechas
                   modo="dia"
-                  a={f.inst ? deTexto(f.inst) : null}
+                  a={fechaDe(f.inst)}
                   b={null}
                   max={deTexto(hoy)}
                   min={new Date(Number(hoy.slice(0, 4)) - 15, 0, 1)}
                   placeholder="Elegir fecha"
-                  etiqueta={f.inst ? `Fecha de instalación: ${fechaCorta(f.inst)}` : "Fecha de instalación: elegir fecha"}
+                  etiqueta={fechaDe(f.inst) ? `Fecha de instalación: ${fechaCorta(f.inst)}` : "Fecha de instalación: elegir fecha"}
                   onAplicar={(x) => set("inst")(x ? aFecha(x) : "")}
                 />
                 <p className="msg" role={err.instalacion ? "alert" : undefined}>{err.instalacion ?? ""}</p>
               </div>
               <Fila etiqueta={<>Es remota {O}</>} htmlFor="edSRem">
-                <select className="input" id="edSRem" value={f.remota} onChange={(e) => set("remota")(e.target.value)}>
-                  <option value="">Sin indicar</option><option value="si">Sí</option><option value="no">No</option>
-                </select>
+                <Selector className="input" id="edSRem" etiqueta="Es remota" valor={f.remota} onCambio={set("remota")} opciones={OPC_TRI} />
               </Fila>
             </div>
             <div className="g2">
@@ -822,9 +865,7 @@ function FormSucursal({ inicial, onCerrar, onCreada, onNuevoMall }: { inicial: {
                 <input className={inp(err.garantiaMeses)} id="edSGar" type="number" inputMode="numeric" min={1} max={120} value={f.gar} onChange={(e) => set("gar")(e.target.value)} placeholder="12" />
               </Fila>
               <Fila etiqueta="En plan de calibración" htmlFor="edSPlan" ayuda={enPlan ? "Todas las tiendas de un cliente en plan lo están. Se cambia en el cliente." : c ? "El cliente no está en plan: esta tienda puede estarlo por su cuenta." : undefined}>
-                <select className="input" id="edSPlan" value={enPlan ? "si" : f.plan} disabled={enPlan || !c} onChange={(e) => set("plan")(e.target.value)}>
-                  {enPlan ? <option value="si">Sí, por el plan de su cliente</option> : <><option value="">Sin indicar</option><option value="si">Sí</option><option value="no">No</option></>}
-                </select>
+                <Selector className="input" id="edSPlan" etiqueta="En plan de calibración" valor={enPlan ? "si" : f.plan} disabled={enPlan || !c} onCambio={set("plan")} opciones={enPlan ? [{ valor: "si", texto: "Sí, por el plan de su cliente" }] : OPC_TRI} />
               </Fila>
             </div>
           </div>
@@ -904,9 +945,7 @@ function FormMall({ id, alCrear, onCerrar }: { id: string | null; alCrear?: (m: 
             <datalist id="edComunasM">{comunas.map((k) => <option key={k} value={k} />)}</datalist>
           </Fila>
           <Fila etiqueta="Región" htmlFor="edMReg" error={err.region}>
-            <select className={inp(err.region)} id="edMReg" value={f.region} onChange={(e) => setF({ ...f, region: e.target.value })}>
-              {a.datos.regiones.map((r) => <option key={r} value={r}>{r}</option>)}
-            </select>
+            <Selector className={inp(err.region)} id="edMReg" etiqueta="Región" invalido={!!err.region} valor={f.region} onCambio={(v) => setF({ ...f, region: v })} placeholder="Elige la región" opciones={a.datos.regiones.map((r) => ({ valor: r, texto: r }))} />
           </Fila>
         </div>
         {!alCrear && (

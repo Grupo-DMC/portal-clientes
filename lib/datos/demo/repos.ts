@@ -1,17 +1,21 @@
 import "server-only";
 import { randomBytes, randomUUID } from "node:crypto";
 import type { Contexto, Permiso } from "../contratos/comun";
-import type { Cliente, CuentaDemo, CuentaPortal, EstadoSucursal, EstadoVisita, Evidencia, Sucursal, Visita, VisitaDetalle } from "../contratos/modulos";
+import type { Cliente, CuentaDemo, CuentaPortal, EstadoSucursal, Sucursal } from "../contratos/modulos";
 import { pendiente, SinPermiso } from "../errores";
-import type { FiltrosVisitas, Repos } from "../repos";
+import type { FiltrosVisitas, ReposApp } from "../repos";
 import { aFecha, aFechaHora } from "../reglas/fechas";
-import { rutParaMostrar } from "../reglas/rut";
-import { claveMall, credencialesOcultas, normalizar } from "../reglas/texto";
-import { evaluarClave } from "../reglas/texto";
+import { claveMall, evaluarClave, normalizar } from "../reglas/texto";
 import { almacen, reiniciarAlmacen, type Crudo } from "./almacen";
 import { reposAdminDemo } from "./admin";
+import { reposAdminComercialDemo } from "./adminComercial";
+import { reposAdminProblemasDemo } from "./adminProblemas";
+import { reposAdminTicketsDemo } from "./adminTickets";
+import { reposAdminTrabajosDemo } from "./adminTrabajos";
+import { reposAdminVisitasDemo } from "./adminVisitas";
 import { reposClienteDemo } from "./cliente";
 import { reposNotificacionesDemo } from "./notificaciones";
+import { detalleDto, visitaDto } from "./visitasComun";
 
 // Implementación demo de la capa de datos (plan §0.1). En la fase 1 están los
 // métodos que usa la base: login, sesión, cliente de la sesión, contadores de la
@@ -134,28 +138,6 @@ function sucursalesDelCliente(ctx: Contexto): Sucursal[] {
   return lista.filter((s) => s.id && enSuAlcance(ctx, s.id));
 }
 
-function visitaDto(ctx: Contexto, v: Crudo): Visita {
-  const f = v.firma;
-  return {
-    folio: v.folio,
-    sucursalId: v.sa,
-    clienteId: v.cli,
-    fecha: aFecha(v.fecha),
-    inicio: v.ini ?? 0,
-    termino: v.fin ?? 0,
-    motivo: v.motivo,
-    tecnico: { id: v.tec?.id ?? "", nombre: v.tec?.n ?? "" },
-    ayudante: v.ay ? { id: v.ay.id, nombre: v.ay.n } : null,
-    trabajos: v.trabajos ?? [],
-    problemas: (v.prob ?? []).map((p: Crudo) => ({ tipo: p.tipo ?? String(p), estado: p.estado ?? "abierto" })),
-    firma: f ? { nombre: f.nombre, cargo: f.cargo, rut: rutParaMostrar({ completo: f.rutFull ?? null, enmascarado: f.rut }, ctx.rutCompleto) } : null,
-    fotos: v.fotos ?? 0,
-    videos: v.videos ?? 0,
-    notas: credencialesOcultas(v.notas ?? ""),
-    estado: v.estado as EstadoVisita,
-  };
-}
-
 function visitasDelCliente(ctx: Contexto): Crudo[] {
   const x = d();
   const cli = ctx.clienteId;
@@ -186,41 +168,6 @@ function filtrarVisitas(ctx: Contexto, crudas: Crudo[], f: FiltrosVisitas): Crud
   });
 }
 
-/** Generador del prototipo (rng): el detalle de una visita sale siempre igual para el mismo folio. */
-const rng = (semilla: number) => () => (semilla = (semilla * 16807) % 2147483647) / 2147483647;
-
-/** Quién pidió la visita cuando no viene del plan: el administrador de la cuenta del cliente (prototipo: CLIENTE.usuario). */
-function pedidoPor(cli: string): string {
-  const x = d();
-  if (cli === x.PUMA_ID) return x.CLIENTE.usuario.nombre;
-  return x.CUENTAS_P.find((u: Crudo) => u.cli === cli && u.rol === "r-adm" && u.estado === "activa")?.nombre ?? "el cliente";
-}
-
-/** Detalle de la visita (prototipo: renderVD). Mismo orden de sorteos que el prototipo: solicitud, observación y duración de los videos. */
-function detalleDto(ctx: Contexto, v: Crudo): VisitaDetalle {
-  const x = d();
-  const base = visitaDto(ctx, v);
-  const r = rng(Number(String(v.folio).slice(-5)));
-  const opciones: string[] = x.SOL_M[v.motivo] ?? [`${v.motivo}.`];
-  const solicitado = opciones[Math.floor(r() * opciones.length)];
-  const obs = base.problemas.length
-    ? `Se detecta ${base.problemas.map((p) => p.tipo.toLowerCase()).join(" y ")}; queda resuelto en la visita.`
-    : x.OBS_V[Math.floor(r() * x.OBS_V.length)];
-  const dur = 15 + Math.floor(r() * 50);
-  const dos = (n: number) => String(n).padStart(2, "0");
-  const evidencia: Evidencia[] = [
-    ...Array.from({ length: base.fotos }, (_, k) => ({ id: `${v.folio}-f${k + 1}`, tipo: "foto" as const, nombre: `Foto ${dos(k + 1)}.jpg`, duracion: null })),
-    ...Array.from({ length: base.videos }, (_, k) => ({ id: `${v.folio}-v${k + 1}`, tipo: "video" as const, nombre: `Video ${dos(k + 1)}.mp4`, duracion: dur + k * 7 })),
-  ];
-  return {
-    ...base,
-    solicitado,
-    origen: v.motivo === "Visita de calibración" ? "Plan de calibración" : "Pedido por " + pedidoPor(v.cli),
-    observaciones: credencialesOcultas(obs),
-    evidencia,
-  };
-}
-
 /** Dirección de la sucursal: la del mall (las sucursales a la calle no la tienen en el demo). */
 function direccionSucursal(sa: string): string {
   const x = d();
@@ -246,8 +193,14 @@ function clienteDto(c: Crudo): Cliente {
   };
 }
 
-export function reposDemo(): Repos {
+export function reposDemo(): ReposApp {
   const adm = reposAdminDemo();
+  // La operación del panel: un archivo por módulo.
+  const visitasAdm = reposAdminVisitasDemo();
+  const problemasAdm = reposAdminProblemasDemo();
+  const ticketsAdm = reposAdminTicketsDemo();
+  const trabajosAdm = reposAdminTrabajosDemo();
+  const comercialAdm = reposAdminComercialDemo();
   const cli = reposClienteDemo({
     rolYAlcance(cuentaId) {
       if (cuentaId === ID_ADMIN) return { rol: d().USUARIO_ADM.rol, alcance: "Vista cliente (solo lectura)" };
@@ -279,8 +232,16 @@ export function reposDemo(): Repos {
       ...adm.sucursales,
     },
     malls: adm.malls,
-    panel: adm.panel,
+    panel: {
+      ...adm.panel,
+      ...trabajosAdm.panel,
+      ...comercialAdm.panel,
+      async listarCuentasCliente(ctx, clienteId) {
+        return (await adm.panel.listarCuentas(ctx)).filter((u) => u.clienteId === clienteId);
+      },
+    },
     visitas: {
+      ...visitasAdm.visitas,
       async listarVisitas(ctx, filtros = {}) {
         return filtrarVisitas(ctx, visitasDelCliente(ctx), filtros)
           .sort((a, b) => +a.fecha - +b.fecha || (a.ini ?? 0) - (b.ini ?? 0))
@@ -295,15 +256,11 @@ export function reposDemo(): Repos {
         return v ? detalleDto(ctx, v).evidencia : [];
       },
     },
-    problemas: {
-      listarProblemas: async () => pendiente("listarProblemas", 15),
-      actualizarProblema: async () => pendiente("actualizarProblema", 15),
-      agendarVisitaProblema: async () => pendiente("agendarVisitaProblema", 15),
-    },
-    tickets: cli.tickets,
-    trabajos: cli.trabajos,
-    cotizaciones: cli.cotizaciones,
-    despachos: cli.despachos,
+    problemas: problemasAdm.problemas,
+    tickets: { ...cli.tickets, ...ticketsAdm.tickets },
+    trabajos: { ...cli.trabajos, ...trabajosAdm.trabajos },
+    cotizaciones: { ...cli.cotizaciones, ...comercialAdm.cotizaciones },
+    despachos: { ...cli.despachos, ...comercialAdm.despachos },
     cuentas: {
       async buscarParaLogin(identificador) {
         const id = identificador.trim().toLowerCase();

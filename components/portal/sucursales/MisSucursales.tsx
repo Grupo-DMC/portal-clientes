@@ -7,9 +7,11 @@ import { Kpis, type DefKpi } from "@/components/ui/Kpis";
 import { useMedia } from "@/components/ui/Menus";
 import { PanelLateral } from "@/components/ui/PanelLateral";
 import { paginar, Paginacion } from "@/components/ui/Paginacion";
+import { Selector } from "@/components/ui/Selector";
 import type { EstadoSucursal, Sucursal } from "@/lib/datos/contratos/modulos";
 import { deTexto, diasDesde, dmy, hace, MESES } from "@/lib/datos/reglas/fechas";
 import { nombreLocal, normalizar, plural } from "@/lib/datos/reglas/texto";
+import { useEntradaUrl } from "../useEntradaUrl";
 import { guardarNavVisitas } from "../visitas/navegacion";
 
 // Mis sucursales (prototipo: MSK, msRows, renderMS, msOpen). Las sucursales y
@@ -32,6 +34,8 @@ interface Props {
   puede: { visitas: boolean; tickets: boolean };
   kInicial: string;
   idInicial: string | null;
+  /** Vista cliente del admin: sin «Reportar problema». */
+  soloLectura?: boolean;
 }
 
 /** Días sin visita para considerarla «sin visita reciente». */
@@ -56,7 +60,7 @@ interface Filtros {
 }
 const F0: Filtros = { q: "", k: "", ub: "", reg: "", com: "", marca: "" };
 
-export function MisSucursales({ hoy: hoyTxt, marcasCliente, sucursales, visitas, conGarantia, puede, kInicial, idInicial }: Props) {
+export function MisSucursales({ hoy: hoyTxt, marcasCliente, sucursales, visitas, conGarantia, puede, kInicial, idInicial, soloLectura = false }: Props) {
   const router = useRouter();
   const hoy = useMemo(() => deTexto(hoyTxt), [hoyTxt]);
   const marcas = useMemo(() => [...new Set([...marcasCliente, ...sucursales.map((s) => s.marca)])].sort((a, b) => a.localeCompare(b, "es")), [marcasCliente, sucursales]);
@@ -147,6 +151,10 @@ export function MisSucursales({ hoy: hoyTxt, marcasCliente, sucursales, visitas,
     u.searchParams.delete("k");
     window.history.replaceState(null, "", u.pathname + u.search);
   };
+  // La campana o «Mis cambios» piden otra sucursal (?id=) estando ya en la ruta.
+  useEntradaUrl(["id"], ({ id }) => {
+    if (id && id !== abierta?.id && sucursales.some((s) => s.id === id)) setAbierta({ id, lista: [id] });
+  });
   const abrir = (id: string) => {
     setAbierta({ id, lista: filas.map((s) => s.id) });
     fijarUrl(id);
@@ -216,22 +224,13 @@ export function MisSucursales({ hoy: hoyTxt, marcasCliente, sucursales, visitas,
             <div className="ms-fl">Ubicación</div>
             <Segmentado etiqueta="Ubicación" valor={f.ub} onCambio={(v) => cambiar({ ub: v as Filtros["ub"] })} opciones={[["", "Todas"], ["mall", "En mall"], ["calle", "A la calle"]]} />
             <label className="ms-fl" htmlFor="msReg">Región</label>
-            <select id="msReg" value={f.reg} onChange={(e) => cambiar({ reg: e.target.value })}>
-              <option value="">Todas las regiones</option>
-              {regiones.map((r) => <option key={r}>{r}</option>)}
-            </select>
+            <Selector id="msReg" etiqueta="Región" valor={f.reg} onCambio={(v) => cambiar({ reg: v })} placeholder="Todas las regiones" opciones={[{ valor: "", texto: "Todas las regiones" }, ...regiones.map((r) => ({ valor: r, texto: r }))]} />
             <label className="ms-fl" htmlFor="msCom">Comuna</label>
-            <select id="msCom" value={com} onChange={(e) => cambiar({ com: e.target.value })}>
-              <option value="">Todas las comunas</option>
-              {comunas.map((c) => <option key={c}>{c}</option>)}
-            </select>
+            <Selector id="msCom" etiqueta="Comuna" valor={com} onCambio={(v) => cambiar({ com: v })} placeholder="Todas las comunas" opciones={[{ valor: "", texto: "Todas las comunas" }, ...comunas.map((c) => ({ valor: c, texto: c }))]} />
             {marcas.length > 1 && (
               <div>
                 <label className="ms-fl" htmlFor="msMarca">Marca</label>
-                <select id="msMarca" style={{ width: "100%" }} value={f.marca} onChange={(e) => cambiar({ marca: e.target.value })}>
-                  <option value="">Todas las marcas</option>
-                  {marcas.map((m) => <option key={m}>{m}</option>)}
-                </select>
+                <Selector id="msMarca" etiqueta="Marca" valor={f.marca} onCambio={(v) => cambiar({ marca: v })} placeholder="Todas las marcas" opciones={[{ valor: "", texto: "Todas las marcas" }, ...marcas.map((m) => ({ valor: m, texto: m }))]} />
               </div>
             )}
           </MenuFiltros>
@@ -311,7 +310,7 @@ export function MisSucursales({ hoy: hoyTxt, marcasCliente, sucursales, visitas,
             hoy={hoy}
             visitas={visitas.filter((v) => v.sucursalId === actual.id).sort((a, b) => b.fecha.localeCompare(a.fecha))}
             conGarantia={conGarantia}
-            puede={puede}
+            puede={{ ...puede, tickets: puede.tickets && !soloLectura }}
             onCerrar={cerrar}
             anterior={{ onClick: () => mover(-1), deshabilitado: iActual <= 0, etiqueta: "Sucursal anterior" }}
             siguiente={{ onClick: () => mover(1), deshabilitado: iActual < 0 || iActual >= (abierta?.lista.length ?? 0) - 1, etiqueta: "Sucursal siguiente" }}

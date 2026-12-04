@@ -829,7 +829,8 @@ export async function generarPdfActa(d: DatosPdfActa): Promise<Uint8Array> {
       const escala = Math.min((anchoFirma - 20) / imgFirma.width, 64 / imgFirma.height);
       h.pagina.drawImage(imgFirma, { x: MARGEN, y: base + 6, width: imgFirma.width * escala, height: imgFirma.height * escala });
     } else {
-      h.linea("Sin firma", MARGEN, base + 34, 10.5, normal, GRIS);
+      // Una firma sin imagen se dice tal cual: nunca se dibuja un trazo en su lugar.
+      h.linea(d.firma ? "Firma registrada sin imagen" : "Sin firma", MARGEN, base + 34, 10.5, normal, GRIS);
     }
     h.regla(MARGEN, MARGEN + anchoFirma, base, 1.5, REGLA);
     h.rotulo("Firma del responsable de tienda", MARGEN, base - 10);

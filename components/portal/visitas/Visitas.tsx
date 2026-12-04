@@ -1,14 +1,17 @@
 "use client";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Buscador, Chips, EstadoVacio, MenuFiltros } from "@/components/ui/Barra";
 import { SelectorFechas, textoRango, type Atajo } from "@/components/ui/Fechas";
 import { IcAbajo, IcBuscar, IcCalendario, IcDer, IcIr } from "@/components/ui/Iconos";
 import { useMedia } from "@/components/ui/Menus";
 import { paginar, Paginacion } from "@/components/ui/Paginacion";
+import { Selector, SelectorMultiple } from "@/components/ui/Selector";
 import type { Sucursal } from "@/lib/datos/contratos/modulos";
 import { aFecha, deTexto, dmy, hhmm, MESES_L } from "@/lib/datos/reglas/fechas";
 import { claveMall, nombreLocal, normalizar, plural } from "@/lib/datos/reglas/texto";
+import { aLista, comunasVigentes, enZonas, opcionesComuna, opcionesRegion } from "@/lib/datos/reglas/zonas";
+import { CargandoSeccion } from "../EstadosCarga";
 import { DiaChip, estadoVisita } from "./comun";
 import { guardarNavVisitas } from "./navegacion";
 
@@ -43,15 +46,15 @@ interface Estado {
   q: string;
   suc: string;
   tec: string;
-  reg: string;
-  com: string;
+  reg: string[];
+  com: string[];
   mall: string;
   desde: string | null;
   hasta: string | null;
   pagina: number;
   porPagina: number;
 }
-const VS0: Estado = { prob: false, q: "", suc: "", tec: "", reg: "", com: "", mall: "", desde: null, hasta: null, pagina: 1, porPagina: 20 };
+const VS0: Estado = { prob: false, q: "", suc: "", tec: "", reg: [], com: [], mall: "", desde: null, hasta: null, pagina: 1, porPagina: 20 };
 const CLAVE = "dmc-portal-visitas";
 const DIAS = ["dom", "lun", "mar", "mié", "jue", "vie", "sáb"];
 const cap = (s: string) => s[0].toUpperCase() + s.slice(1);
@@ -67,11 +70,14 @@ export function Visitas({ hoy: hoyTxt, marcasCliente, visitas, sucursales, sucur
   // ── Estado (persistido en sessionStorage) ──
   const [vs, setVs] = useState<Estado>(VS0);
   const [listo, setListo] = useState(false);
-  useEffect(() => {
+  // Los filtros guardados se leen antes de pintar (useLayoutEffect): al navegar dentro
+  // del portal no se ve la lista sin filtrar y luego el salto. En una carga completa,
+  // el HTML del servidor muestra el esqueleto hasta leerlos (no conoce la sesión del navegador).
+  useLayoutEffect(() => {
     let e: Estado = VS0;
     try {
       const g = JSON.parse(sessionStorage.getItem(CLAVE) || "null");
-      if (g && typeof g === "object") e = { ...VS0, ...g };
+      if (g && typeof g === "object") e = { ...VS0, ...g, reg: aLista(g.reg), com: aLista(g.com) };
     } catch {}
     if (sucursalInicial) {
       // Prototipo («Ver sus visitas»): Object.assign(VS, VS0, {per, suc}).
@@ -91,10 +97,12 @@ export function Visitas({ hoy: hoyTxt, marcasCliente, visitas, sucursales, sucur
 
   // ── Opciones de los filtros (vsOptions): solo sucursales con visitas, en cascada ──
   const conV = useMemo(() => [...new Set(visitas.map((v) => v.sucursalId))].map((id) => sucPorId.get(id)).filter((s): s is Sucursal => !!s), [visitas, sucPorId]);
-  const regiones = [...new Set(conV.map((s) => s.region))].sort((a, b) => a.localeCompare(b, "es"));
-  const comunas = [...new Set(conV.filter((s) => !vs.reg || s.region === vs.reg).map((s) => s.comuna))].sort((a, b) => a.localeCompare(b, "es"));
-  const com = vs.com && comunas.includes(vs.com) ? vs.com : "";
-  const enZona = conV.filter((s) => (!vs.reg || s.region === vs.reg) && (!com || s.comuna === com));
+  const regiones = opcionesRegion(conV);
+  const reg = vs.reg.filter((r) => regiones.some((o) => o.valor === r));
+  const comunas = opcionesComuna(conV, reg);
+  const com = vs.com.filter((c) => comunas.some((o) => o.valor === c));
+  const cambiarRegiones = (r: string[]) => cambiar({ reg: r, com: comunasVigentes(conV, r, com) });
+  const enZona = conV.filter((s) => enZonas(s, reg, com));
   const malls = [...new Map(enZona.filter((s) => s.mall).map((s) => [claveMall(s.mall!), s.mall!])).entries()].sort((a, b) => a[1].localeCompare(b[1], "es"));
   const mall = vs.mall && malls.some(([k]) => k === vs.mall) ? vs.mall : "";
   const sucs = enZona.filter((s) => !mall || (s.mall && claveMall(s.mall) === mall)).sort((a, b) => local(a).localeCompare(local(b), "es"));
@@ -117,8 +125,7 @@ export function Visitas({ hoy: hoyTxt, marcasCliente, visitas, sucursales, sucur
       return (
         (sinSucursal || !suc || v.sucursalId === suc) &&
         (!tec || v.tecnico.id === tec || v.ayudante?.id === tec) &&
-        (!vs.reg || s?.region === vs.reg) &&
-        (!com || s?.comuna === com) &&
+        enZonas(s, reg, com) &&
         (!mall || (!!s?.mall && claveMall(s.mall) === mall)) &&
         (!vs.desde || (v.fecha >= vs.desde && v.fecha <= (vs.hasta ?? vs.desde))) &&
         (!q || normalizar([v.folio, s?.nombre, s?.mall, s?.comuna, v.tecnico.nombre, v.ayudante?.nombre, v.motivo].filter(Boolean).join(" ")).includes(q))
@@ -144,14 +151,16 @@ export function Visitas({ hoy: hoyTxt, marcasCliente, visitas, sucursales, sucur
   if (vs.prob) chips.push({ clave: "prob", texto: "Con problemas" });
   if (suc) chips.push({ clave: "suc", texto: local(sucPorId.get(suc)) });
   if (tec) chips.push({ clave: "tec", texto: tecnicos.find(([id]) => id === tec)![1] });
-  if (vs.reg) chips.push({ clave: "reg", texto: vs.reg });
-  if (com) chips.push({ clave: "com", texto: com });
+  for (const r of reg) chips.push({ clave: "reg:" + r, texto: r });
+  for (const c of com) chips.push({ clave: "com:" + c, texto: c });
   if (mall) chips.push({ clave: "mall", texto: malls.find(([k]) => k === mall)?.[1] ?? "Mall" });
   if (rango) chips.push({ clave: "fecha", texto: rango });
-  const nFiltros = [vs.reg, com, mall, suc, tec].filter(Boolean).length;
+  const nFiltros = [reg.length, com.length, mall, suc, tec].filter(Boolean).length;
   const quitar = (c: string) => {
     if (c === "fecha") cambiar({ desde: null, hasta: null });
     else if (c === "prob") cambiar({ prob: false });
+    else if (c.startsWith("reg:")) cambiarRegiones(reg.filter((r) => "reg:" + r !== c));
+    else if (c.startsWith("com:")) cambiar({ com: com.filter((x) => "com:" + x !== c) });
     else cambiar({ [c]: "" } as Partial<Estado>);
   };
   const limpiarTodo = () => setVs((x) => ({ ...VS0, porPagina: x.porPagina }));
@@ -181,7 +190,7 @@ export function Visitas({ hoy: hoyTxt, marcasCliente, visitas, sucursales, sucur
   const btnSuc = useRef<HTMLButtonElement>(null);
   const conteo = new Map<string, number>();
   for (const v of base(true)) conteo.set(v.sucursalId, (conteo.get(v.sucursalId) ?? 0) + 1);
-  const otrosFiltros = !!(vs.desde || vs.reg || com || mall || tec);
+  const otrosFiltros = !!(vs.desde || reg.length || com.length || mall || tec);
 
   // ── Lista agrupada por mes ──
   const porMes = new Map<string, number>();
@@ -274,6 +283,8 @@ export function Visitas({ hoy: hoyTxt, marcasCliente, visitas, sucursales, sucur
     cuerpo = <div className="vs-list">{it}</div>;
   }
 
+  if (!listo) return <CargandoSeccion titulo="Visitas" kpis={4} />;
+
   return (
     <main className="pc-main">
       <div className="ms-head">
@@ -312,32 +323,23 @@ export function Visitas({ hoy: hoyTxt, marcasCliente, visitas, sucursales, sucur
         <div className="ms-bar vs-bar">
           <Buscador valor={vs.q} onCambio={(q) => cambiar({ q })} placeholder="Buscar folio, sucursal, mall o técnico" />
           <span className="ms-count">{filas.length} {plural(filas.length, "visita", "visitas")}</span>
-          <MenuFiltros cantidad={nFiltros} etiqueta="Filtros de visitas" onLimpiar={() => cambiar({ reg: "", com: "", mall: "", suc: "", tec: "" })}>
+          <MenuFiltros cantidad={nFiltros} etiqueta="Filtros de visitas" onLimpiar={() => cambiar({ reg: [], com: [], mall: "", suc: "", tec: "" })}>
             <label className="ms-fl" htmlFor="vsReg">Región</label>
-            <select id="vsReg" className={vs.reg ? "on" : undefined} value={vs.reg} onChange={(e) => cambiar({ reg: e.target.value })}>
-              <option value="">Todas las regiones</option>
-              {regiones.map((r) => <option key={r}>{r}</option>)}
-            </select>
+            <SelectorMultiple id="vsReg" valores={reg} onCambio={cambiarRegiones} opciones={regiones} placeholder="Todas las regiones" unidad={["región", "regiones"]} />
             <label className="ms-fl" htmlFor="vsCom">Comuna</label>
-            <select id="vsCom" className={com ? "on" : undefined} value={com} onChange={(e) => cambiar({ com: e.target.value })}>
-              <option value="">Todas las comunas</option>
-              {comunas.map((c) => <option key={c}>{c}</option>)}
-            </select>
+            <SelectorMultiple id="vsCom" valores={com} onCambio={(v) => cambiar({ com: v })} opciones={comunas} placeholder="Todas las comunas" unidad={["comuna", "comunas"]} />
             <label className="ms-fl" htmlFor="vsMall">Mall</label>
-            <select id="vsMall" className={mall ? "on" : undefined} value={mall} onChange={(e) => cambiar({ mall: e.target.value })}>
-              <option value="">Todos los malls</option>
-              {malls.map(([k, n]) => <option key={k} value={k}>{n}</option>)}
-            </select>
+            <Selector id="vsMall" className={mall ? "on" : undefined} valor={mall} onCambio={(v) => cambiar({ mall: v })} opciones={[{ valor: "", texto: "Todos los malls" }, ...malls.map(([k, n]) => ({ valor: k, texto: n }))]} />
             <label className="ms-fl" htmlFor="vsSuc">Sucursal</label>
-            <select id="vsSuc" className={suc ? "on" : undefined} value={suc} onChange={(e) => cambiar({ suc: e.target.value })}>
-              <option value="">Todas las sucursales</option>
-              {sucs.map((s) => <option key={s.id} value={s.id}>{local(s) + (s.estado === "inactiva" ? " (inactiva)" : "")}</option>)}
-            </select>
+            <Selector
+              id="vsSuc"
+              className={suc ? "on" : undefined}
+              valor={suc}
+              onCambio={(v) => cambiar({ suc: v })}
+              opciones={[{ valor: "", texto: "Todas las sucursales" }, ...sucs.map((s) => ({ valor: s.id, texto: local(s) + (s.estado === "inactiva" ? " (inactiva)" : ""), detalle: s.comuna }))]}
+            />
             <label className="ms-fl" htmlFor="vsTec">Técnico</label>
-            <select id="vsTec" className={tec ? "on" : undefined} value={tec} onChange={(e) => cambiar({ tec: e.target.value })}>
-              <option value="">Todos los técnicos</option>
-              {tecnicos.map(([id, n]) => <option key={id} value={id}>{n}</option>)}
-            </select>
+            <Selector id="vsTec" className={tec ? "on" : undefined} valor={tec} onCambio={(v) => cambiar({ tec: v })} opciones={[{ valor: "", texto: "Todos los técnicos" }, ...tecnicos.map(([id, n]) => ({ valor: id, texto: n }))]} />
           </MenuFiltros>
           <div className="pc-dd">
             <SelectorFechas

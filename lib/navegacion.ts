@@ -44,11 +44,10 @@ export const NAV_ADMIN: GrupoNav[] = [
   {
     seccion: "Operación",
     items: [
-      // Segunda mitad del admin: Visitas, Tickets y Problemas todavía sin rediseñar (lista: false).
-      { href: "/panel/visitas", titulo: "Visitas", icono: "cal", lista: false },
-      { href: "/panel/tickets", titulo: "Tickets", icono: "tic", contador: "ticketsVigentes", alerta: true, lista: false },
+      { href: "/panel/visitas", titulo: "Visitas", icono: "cal" },
+      { href: "/panel/tickets", titulo: "Tickets", icono: "tic", contador: "ticketsVigentes", alerta: true },
       { href: "/panel/trabajos-planificados", titulo: "Trabajos planificados", icono: "plan", contador: "trabajosPidenFecha", alerta: true, ocultarCero: true },
-      { href: "/panel/problemas", titulo: "Problemas", icono: "tic", contador: "problemasAbiertos", alerta: true, lista: false },
+      { href: "/panel/problemas", titulo: "Problemas", icono: "tic", contador: "problemasAbiertos", alerta: true },
     ],
   },
   { seccion: "Comercial", items: [{ href: "/panel/cotizaciones", titulo: "Cotizaciones y despachos", icono: "doc", contador: "comercialPendiente", alerta: true, ocultarCero: true }] },

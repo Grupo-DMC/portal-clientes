@@ -5,8 +5,9 @@ import { CampoClave, CampoTelefono, ReglasClave } from "@/components/ui/Campos";
 import { DialogoConfirmacion } from "@/components/ui/Modal";
 import { useToast } from "@/components/ui/Toast";
 import type { PerfilAdm, SesionAbierta } from "@/lib/datos/contratos/modulos";
-import { deTexto, dmy } from "@/lib/datos/reglas/fechas";
+import { hhmm } from "@/lib/datos/reglas/fechas";
 import { correoValido, evaluarClave, iniciales, plural, telDigitos } from "@/lib/datos/reglas/texto";
+import { diasDesde, fechaCorta, fechaDe, useAccion } from "../comun";
 
 // Mi cuenta del admin (prototipo: data-view="adm-perfil", renderAP): datos
 // personales con foto, contraseña, tu acceso, avisos por correo y seguridad
@@ -16,8 +17,27 @@ import { correoValido, evaluarClave, iniciales, plural, telDigitos } from "@/lib
 const IcPc = () => (<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="2" y="4" width="20" height="13" rx="2" /><path d="M8 21h8M12 17v4" /></svg>);
 const IcTel = () => (<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="6" y="2" width="12" height="20" rx="2" /><path d="M11 18h2" /></svg>);
 
-export function MiCuentaAdm({ p, sesiones }: { p: PerfilAdm; sesiones: SesionAbierta[] }) {
+/** «Hoy a las 08:45», «Ayer a las 19:10», «21/11/2026 a las 10:00» o «—» si no hay dato válido. */
+export function ultimoIngreso(iso: string | null | undefined, hoy: string): string {
+  const f = fechaDe(iso);
+  if (!f) return "—";
+  const n = diasDesde(iso, hoy);
+  const hora = /[T ]\d{2}:\d{2}/.test(String(iso)) ? ` a las ${hhmm(f.getHours() * 60 + f.getMinutes())}` : "";
+  if (n === 0) return "Hoy" + hora;
+  if (n === 1) return "Ayer" + hora;
+  return fechaCorta(iso) + hora;
+}
+
+export function MiCuentaAdm({ p, sesiones, hoy }: { p: PerfilAdm; sesiones: SesionAbierta[]; hoy: string }) {
   const toast = useToast();
+  const correr = useAccion();
+  // Cambios que se ven al instante y se revierten si el servidor dice que no (prototipo: el interruptor responde al toque).
+  const [avisosYa, setAvisosYa] = useState<Record<string, boolean>>({});
+  const [dosPasosYa, setDosPasosYa] = useState<boolean | null>(null);
+  const [subiendo, setSubiendo] = useState(false);
+  const avisos = Array.isArray(p.avisos) ? p.avisos : [];
+  const avisoOn = (k: string, on: boolean) => avisosYa[k] ?? on;
+  const dosPasos = dosPasosYa ?? !!p.dosPasos;
   const [d, setD] = useState({ nombre: p.nombre, correo: p.correo, tel: p.telefono, cargo: p.cargo });
   const [err, setErr] = useState<Record<string, string>>({});
   const [errFoto, setErrFoto] = useState("");
@@ -44,11 +64,10 @@ export function MiCuentaAdm({ p, sesiones }: { p: PerfilAdm; sesiones: SesionAbi
     setErr(e);
     if (Object.keys(e).length) return setTimeout(() => datos.current?.querySelector<HTMLElement>(".err")?.focus(), 30);
     setGuardando(true);
-    const r = await guardarPerfilAdm({ nombre, correo, telefono: t, cargo: d.cargo });
+    const r = await correr(guardarPerfilAdm({ nombre, correo, telefono: t, cargo: d.cargo }));
     setGuardando(false);
     if (!r.ok) {
       setErr(r.campos ?? {});
-      if (!r.campos) toast(r.error);
       return;
     }
     toast(correo !== p.correo ? "Datos guardados. Te enviamos un correo para confirmar la dirección nueva." : "Datos guardados");
@@ -66,7 +85,9 @@ export function MiCuentaAdm({ p, sesiones }: { p: PerfilAdm; sesiones: SesionAbi
       c.width = c.height = 256;
       c.getContext("2d")!.drawImage(img, (img.naturalWidth - s) / 2, (img.naturalHeight - s) / 2, s, s, 0, 0, 256, 256);
       URL.revokeObjectURL(url);
-      const r = await subirFotoAdm(c.toDataURL("image/jpeg", 0.9));
+      setSubiendo(true);
+      const r = await correr(subirFotoAdm(c.toDataURL("image/jpeg", 0.9)));
+      setSubiendo(false);
       if (r.ok) toast("Foto actualizada");
       else setErrFoto(r.error);
     };
@@ -91,15 +112,31 @@ export function MiCuentaAdm({ p, sesiones }: { p: PerfilAdm; sesiones: SesionAbi
     if (pw.n && pw.r !== pw.n) x.repetida = "No coincide con la nueva contraseña.";
     setErrPw(x);
     if (Object.keys(x).length) return setTimeout(() => form.current?.querySelector<HTMLElement>(".err")?.focus(), 30);
-    const r = await cambiarClaveAdm(pw.a, pw.n);
-    if (!r.ok) return setErrPw(r.campos ?? { actual: r.error });
+    const r = await correr(cambiarClaveAdm(pw.a, pw.n));
+    if (!r.ok) return setErrPw(r.campos && Object.values(r.campos).some(Boolean) ? r.campos : {});
     setPw({ a: "", n: "", r: "" });
     toast("Contraseña actualizada");
   };
 
-  const activos = p.avisos.filter((o) => o.on).length;
+  const activos = avisos.filter((o) => avisoOn(o.k, o.on)).length;
   const otras = sesiones.filter((s) => !s.actual).length;
-  const ingreso = deTexto(p.ingreso);
+  const cambiarAviso = async (k: string, on: boolean) => {
+    setAvisosYa((x) => ({ ...x, [k]: on }));
+    const r = await correr(guardarAvisoAdm(k, on));
+    // Si falla, vuelve a lo guardado (el toast ya avisó); si resulta, los datos frescos ya lo traen.
+    setAvisosYa((x) => {
+      const y = { ...x };
+      delete y[k];
+      return y;
+    });
+    if (r.ok) toast("Preferencia guardada");
+  };
+  const cambiarDosPasos = async (activa: boolean) => {
+    setDosPasosYa(activa);
+    const r = await correr(dosPasosAdm(activa));
+    setDosPasosYa(null);
+    if (r.ok) toast(activa ? "Verificación en dos pasos activada" : "Verificación en dos pasos desactivada");
+  };
   const msg = (k: string, e?: string) => <p className="msg" id={k + "Msg"} role={e ? "alert" : undefined}>{e ?? ""}</p>;
 
   return (
@@ -121,11 +158,11 @@ export function MiCuentaAdm({ p, sesiones }: { p: PerfilAdm; sesiones: SesionAbi
               </span>
               <div>
                 <div className="pf-pbtns">
-                  <label className="btn-out sm">
-                    Cambiar foto
-                    <input type="file" accept="image/jpeg,image/png,image/webp" hidden onChange={(e) => { foto(e.target.files?.[0]); e.target.value = ""; }} />
+                  <label className="btn-out sm" aria-disabled={subiendo || undefined}>
+                    {subiendo ? "Subiendo…" : "Cambiar foto"}
+                    <input type="file" accept="image/jpeg,image/png,image/webp" hidden disabled={subiendo} onChange={(e) => { foto(e.target.files?.[0]); e.target.value = ""; }} />
                   </label>
-                  {p.foto && <button type="button" className="pf-link" onClick={async () => { const r = await quitarFotoAdm(); toast(r.ok ? "Foto quitada" : r.error); }}>Quitar foto</button>}
+                  {p.foto && <button type="button" className="pf-link" disabled={subiendo} onClick={async () => { setErrFoto(""); const r = await correr(quitarFotoAdm()); if (r.ok) toast("Foto quitada"); }}>Quitar foto</button>}
                 </div>
                 <p className="pf-hint">JPG, PNG o WEBP de hasta 5 MB. La recortamos a un cuadrado.</p>
                 <p className="msg" role={errFoto ? "alert" : undefined}>{errFoto}</p>
@@ -191,23 +228,23 @@ export function MiCuentaAdm({ p, sesiones }: { p: PerfilAdm; sesiones: SesionAbi
           <section className="card pf-card" aria-labelledby="apT3">
             <h3 id="apT3">Tu acceso</h3>
             <dl className="pf-dl">
-              <dt>Usuario</dt><dd>{p.usuario}</dd>
-              <dt>Rol</dt><dd>{p.rol}</dd>
-              <dt>Alcance</dt><dd>{p.alcance}</dd>
-              <dt>Último ingreso</dt><dd>Hoy a las {String(ingreso.getHours()).padStart(2, "0")}:{String(ingreso.getMinutes()).padStart(2, "0")}</dd>
-              <dt>Cuenta creada</dt><dd>{dmy(deTexto(p.creada))}</dd>
+              <dt>Usuario</dt><dd>{p.usuario || "—"}</dd>
+              <dt>Rol</dt><dd>{p.rol || "—"}</dd>
+              <dt>Alcance</dt><dd>{p.alcance || "—"}</dd>
+              <dt>Último ingreso</dt><dd>{ultimoIngreso(p.ingreso, hoy)}</dd>
+              <dt>Cuenta creada</dt><dd>{fechaCorta(p.creada)}</dd>
             </dl>
             <p className="pf-note">Tu usuario y tu rol de administrador no se cambian desde aquí: los gestiona TI de Grupo DMC.</p>
           </section>
           <section className="card pf-card" aria-labelledby="apT4">
             <h3 id="apT4" style={{ marginBottom: 4 }}>Avisos por correo</h3>
-            <p className="pf-hint" style={{ marginBottom: 14 }} aria-live="polite">{activos ? `Recibes ${activos} de ${p.avisos.length} avisos en ${p.correo}.` : "No recibes avisos por correo."}</p>
+            <p className="pf-hint" style={{ marginBottom: 14 }} aria-live="polite">{!avisos.length ? "Todavía no hay avisos por correo para configurar." : activos ? `Recibes ${activos} de ${avisos.length} avisos${p.correo ? ` en ${p.correo}` : ""}.` : "No recibes avisos por correo."}</p>
             <div className="pf-sw">
-              {p.avisos.map((o) => (
+              {avisos.map((o) => (
                 <label key={o.k}>
                   <span><b>{o.t}</b><small>{o.s}</small></span>
                   <span className="switch">
-                    <input type="checkbox" checked={o.on} onChange={async (e) => { const r = await guardarAvisoAdm(o.k, e.target.checked); toast(r.ok ? "Preferencia guardada" : r.error); }} />
+                    <input type="checkbox" checked={avisoOn(o.k, o.on)} onChange={(e) => cambiarAviso(o.k, e.target.checked)} />
                     <i />
                   </span>
                 </label>
@@ -220,17 +257,16 @@ export function MiCuentaAdm({ p, sesiones }: { p: PerfilAdm; sesiones: SesionAbi
               <label>
                 <span>
                   <b>Verificación en dos pasos</b>
-                  <small>{p.dosPasos ? `Te pedimos un código enviado a +56 ${p.telefono || "tu teléfono"} al entrar desde un equipo nuevo.` : "Desactivada: basta tu contraseña para entrar."}</small>
+                  <small>{dosPasos ? `Te pedimos un código enviado a +56 ${p.telefono || "tu teléfono"} al entrar desde un equipo nuevo.` : "Desactivada: basta tu contraseña para entrar."}</small>
                 </span>
                 <span className="switch">
                   <input
                     type="checkbox"
-                    checked={p.dosPasos}
-                    onChange={async (e) => {
+                    checked={dosPasos}
+                    onChange={(e) => {
                       // Se apaga solo si lo confirma.
                       if (!e.target.checked) return setConf2fa(true);
-                      const r = await dosPasosAdm(true);
-                      toast(r.ok ? "Verificación en dos pasos activada" : r.error);
+                      cambiarDosPasos(true);
                     }}
                   />
                   <i />
@@ -240,15 +276,16 @@ export function MiCuentaAdm({ p, sesiones }: { p: PerfilAdm; sesiones: SesionAbi
             <p className="pf-hint" style={{ margin: "14px 0 10px", paddingTop: 12, borderTop: "1px solid var(--line)" }}>
               <b style={{ color: "var(--ink)", fontWeight: 600 }}>Sesiones abiertas.</b> Dispositivos donde tu cuenta tiene sesión iniciada.
             </p>
+            {!sesiones.length && <p className="vs-none">No hay sesiones para mostrar.</p>}
             <ul className="pf-ses">
               {sesiones.map((s) => (
                 <li key={s.id}>
                   <span className="ic">{s.icono === "tel" ? <IcTel /> : <IcPc />}</span>
-                  <div><b>{s.dispositivo}</b><small>{s.lugar} · {s.cuando}</small></div>
+                  <div><b>{s.dispositivo || "Dispositivo"}</b><small>{[s.lugar, s.cuando].filter(Boolean).join(" · ")}</small></div>
                   {s.actual ? (
                     <span className="now">Este dispositivo</span>
                   ) : (
-                    <button type="button" className="x" aria-label={`Cerrar sesión en ${s.dispositivo}`} onClick={async () => { const r = await cerrarSesionAdm(s.id); toast(r.ok ? `Sesión cerrada en ${s.dispositivo}` : r.error); }}>Cerrar</button>
+                    <button type="button" className="x" aria-label={`Cerrar sesión en ${s.dispositivo}`} onClick={async () => { const r = await correr(cerrarSesionAdm(s.id)); if (r.ok) toast(`Sesión cerrada en ${s.dispositivo || "ese dispositivo"}`); }}>Cerrar</button>
                   )}
                 </li>
               ))}
@@ -258,8 +295,8 @@ export function MiCuentaAdm({ p, sesiones }: { p: PerfilAdm; sesiones: SesionAbi
                 type="button"
                 className="btn-out sm pf-sesall"
                 onClick={async () => {
-                  const r = await cerrarOtrasSesionesAdm();
-                  toast(r.ok ? `${r.datos.cerradas} ${plural(r.datos.cerradas, "sesión cerrada", "sesiones cerradas")}` : r.error);
+                  const r = await correr(cerrarOtrasSesionesAdm());
+                  if (r.ok) { const n = Number(r.datos?.cerradas) || 0; toast(`${n} ${plural(n, "sesión cerrada", "sesiones cerradas")}`); }
                 }}
               >
                 Cerrar las demás sesiones
@@ -273,10 +310,7 @@ export function MiCuentaAdm({ p, sesiones }: { p: PerfilAdm; sesiones: SesionAbi
         onCerrar={() => setConf2fa(false)}
         titulo="¿Desactivar la verificación en dos pasos?"
         textoConfirmar="Desactivar"
-        onConfirmar={async () => {
-          const r = await dosPasosAdm(false);
-          toast(r.ok ? "Verificación en dos pasos desactivada" : r.error);
-        }}
+        onConfirmar={() => cambiarDosPasos(false)}
       >
         <p>Tu cuenta administra a todos los clientes. Sin el código, cualquiera que sepa tu contraseña podría entrar.</p>
       </DialogoConfirmacion>

@@ -76,3 +76,11 @@
 @media (prefers-reduced-motion:reduce){.sk{animation:none}}
 @media (max-width:820px){.sk-kpis{grid-template-columns:repeat(2,minmax(0,1fr)) !important}}
 .carga-err div{margin-top:12px}
+
+/* ---------- Admin: filtros de visitas ---------- */
+/* Con Región y Comuna son 6 campos y la fecha ocupa dos: 4 columnas en pantalla ancha. */
+@media (min-width:1181px){ #avFP .av-fg{grid-template-columns:repeat(4,minmax(0,1fr))} }
+
+/* Trabajos planificados: «Agregar a» Google Calendar u Outlook en la ficha. */
+.tp-ag{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.tp-ag>span{font-size:12.5px;color:var(--muted)}
+.tp-ag a.btn-out{text-decoration:none;color:var(--ink);font-size:13px}

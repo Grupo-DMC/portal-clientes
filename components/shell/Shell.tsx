@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { createContext, useCallback, useContext, useEffect, useRef, useState, useTransition } from "react";
 import { reiniciarDatosDemo } from "@/app/actions/panel/demo";
-import { entrarVistaCliente, salirVistaCliente } from "@/app/actions/panel/vistaCliente";
+import { salirVistaCliente } from "@/app/actions/panel/vistaCliente";
 import { salir } from "@/app/actions/sesion";
 import { BotonConfirmar } from "@/components/ui/BotonConfirmar";
 import { ProveedorHoy } from "@/components/ui/Fechas";
@@ -12,6 +12,7 @@ import { atraparTab } from "@/components/ui/foco";
 import { IcCerrar, IcDer, IcMenu, IcModo, IcSalir, IconoMenu } from "@/components/ui/Iconos";
 import { ProveedorToast, useToast } from "@/components/ui/Toast";
 import { BotonCampana, PanelNotificaciones, useCampana } from "./Campana";
+import { SelectorVistaCliente } from "./SelectorVistaCliente";
 import { iniciales } from "@/lib/datos/reglas/texto";
 import { avisoNoLista, itemActivo, tituloDeRuta, type GrupoNav } from "@/lib/navegacion";
 
@@ -27,6 +28,16 @@ export function useTituloPagina(t: string | null) {
     return () => fijar(null);
   }, [t, fijar]);
 }
+
+// Vista cliente del admin: el portal se ve en solo lectura (única excepción: pedir
+// otra fecha de un trabajo, app/actions/portal.ts). La fuente de verdad es
+// el servidor (ctx.soloLectura en contextoPortal; exigirContexto({ escritura: true })
+// rechaza toda escritura). Las páginas pasan `soloLectura={ctx.soloLectura}` a su
+// componente; este hook es para piezas cliente profundas que no reciben la prop.
+const SoloLecturaCtx = createContext(false);
+
+/** true si el admin está mirando el portal de un cliente (vista cliente): ocultar o deshabilitar acciones de escritura. */
+export const useSoloLectura = () => useContext(SoloLecturaCtx);
 
 /** Navega a una ruta; si su sección aún no está rediseñada, muestra el aviso (prototipo: navegar). */
 export function useIrA() {
@@ -85,6 +96,7 @@ function Cuerpo({ modo, grupos, contadores, usuario, cliente, noLeidas, demo, es
   const [tituloFijo, setTituloFijo] = useState<string | null>(null);
   const titulo = tituloFijo ?? tituloDeRuta(ruta);
   const [campanaAbierta, setCampanaAbierta] = useState(false);
+  const [selectorAbierto, setSelectorAbierto] = useState(false);
   const campanaEstado = useCampana(modo, noLeidas);
   const { recargar } = campanaEstado;
   const perfil = adm ? "/panel/perfil" : "/portal/perfil";
@@ -96,12 +108,17 @@ function Cuerpo({ modo, grupos, contadores, usuario, cliente, noLeidas, demo, es
     document.body.classList.toggle("adm-on", adm);
   }, [adm]);
 
-  // El cajón y la campana se cierran al navegar (el foco vuelve a la campana) y la campana se actualiza.
+  // El cajón y la campana se cierran al navegar (el foco vuelve a la campana).
   useEffect(() => {
     setAbierto(false);
     setCampanaAbierta(false);
+  }, [ruta]);
+  // La campana se actualiza al navegar y cuando el número que calculó el servidor cambia
+  // (router.refresh() tras una acción: responder una cotización, confirmar un trabajo…).
+  // Un solo pedido por cambio: `recargar` es estable y `noLeidas` solo cambia con un render del servidor.
+  useEffect(() => {
     recargar();
-  }, [ruta, recargar]);
+  }, [ruta, noLeidas, recargar]);
   useEffect(() => {
     const mq = matchMedia("(max-width:1023px)");
     const fn = () => setAbierto(false);
@@ -130,6 +147,8 @@ function Cuerpo({ modo, grupos, contadores, usuario, cliente, noLeidas, demo, es
   const abrirCampana = () => {
     setAbierto(false);
     setCampanaAbierta(true);
+    // Al abrir, la lista se vuelve a pedir (lo que haya llegado desde la última carga).
+    recargar();
   };
   const cerrarCampana = useCallback(() => {
     setCampanaAbierta(false);
@@ -152,6 +171,7 @@ function Cuerpo({ modo, grupos, contadores, usuario, cliente, noLeidas, demo, es
 
   return (
     <TituloCtx.Provider value={setTituloFijo}>
+    <SoloLecturaCtx.Provider value={!!vistaCliente}>
     <div className={vistaCliente ? "con-vc" : undefined}>
       <div className="pc-shell">
         <aside ref={barra} className={"sb" + (abierto ? " open" : "")} id="sb" aria-label="Menú principal">
@@ -189,13 +209,18 @@ function Cuerpo({ modo, grupos, contadores, usuario, cliente, noLeidas, demo, es
               )}
             </div>
             {esAdmin && !vistaCliente && (
-              <form action={entrarVistaCliente}>
-                <input type="hidden" name="cliente" value="c11" />
-                <button type="submit" className="sb-mode adm">
-                  <IcModo />
-                  Ir a la vista cliente
-                </button>
-              </form>
+              <button
+                type="button"
+                className="sb-mode adm"
+                aria-haspopup="dialog"
+                onClick={() => {
+                  setAbierto(false);
+                  setSelectorAbierto(true);
+                }}
+              >
+                <IcModo />
+                Ir a la vista cliente
+              </button>
             )}
             {vistaCliente && (
               <form action={salirVistaCliente}>
@@ -271,7 +296,7 @@ function Cuerpo({ modo, grupos, contadores, usuario, cliente, noLeidas, demo, es
           {vistaCliente && (
             <div className="vc-bar" role="status">
               <span>
-                Estás viendo el portal de <b>{vistaCliente}</b> como administrador. Nada se puede modificar.
+                Estás viendo el portal de <b>{vistaCliente}</b> como administrador: solo lectura, salvo pedir otra fecha de un trabajo.
               </span>
               <form action={salirVistaCliente}>
                 <button type="submit">Volver a la administración</button>
@@ -294,7 +319,9 @@ function Cuerpo({ modo, grupos, contadores, usuario, cliente, noLeidas, demo, es
         </div>
       </div>
       <PanelNotificaciones key={modo + (vistaCliente ?? "")} c={campanaEstado} abierto={campanaAbierta} onCerrar={cerrarCampana} grupos={grupos} />
+      {esAdmin && !vistaCliente && <SelectorVistaCliente abierto={selectorAbierto} onCerrar={() => setSelectorAbierto(false)} />}
     </div>
+    </SoloLecturaCtx.Provider>
     </TituloCtx.Provider>
   );
 }

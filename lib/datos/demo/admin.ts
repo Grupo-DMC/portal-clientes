@@ -60,6 +60,9 @@ function sumaMeses(f: Date, n: number): Date {
 }
 
 // ── Conversión a los contratos ──────────────────────────────────────────────
+/** Problemas abiertos de una sucursal (los de `prob` son los mismos objetos de PB_ALL: ver almacen.ts). */
+const abiertosDe = (s: Crudo): Crudo[] => ((s.prob ?? []) as Crudo[]).filter((p) => p && p.estado !== "resuelto");
+
 function clienteAdm(c: Crudo): ClienteAdm {
   return {
     id: c.id,
@@ -69,6 +72,7 @@ function clienteAdm(c: Crudo): ClienteAdm {
     marcas: c.marcas,
     sucursales: sucursales().filter((s) => s.cli === c.id).length,
     cuentas: cuentas().filter((u) => u.cli === c.id).length,
+    cuentasActivas: cuentas().filter((u) => u.cli === c.id && u.estado !== "suspendida").length,
     visitasAnio: c.vis ?? 0,
     ultimaVisita: c.ult ? aFecha(c.ult) : null,
     planCalibracion: c.plan ?? null,
@@ -104,7 +108,7 @@ function sucursalAdm(s: Crudo): SucursalAdm {
     visitasAnio: s.vis ?? 0,
     visitasFechas: ((s.visD ?? []) as Date[]).filter((f) => f.getFullYear() === a).map(aFecha),
     garantiaHasta: s.gar ? aFecha(s.gar) : null,
-    problemas: ((s.prob ?? []) as Crudo[]).map((p) => ({ tipo: p.tipo, folio: p.folio, fecha: aFecha(p.fecha), nota: p.nota ?? "" })),
+    problemas: abiertosDe(s).map((p) => ({ tipo: p.tipo, folio: p.folio, fecha: aFecha(p.fecha), nota: p.nota ?? "" })),
   };
 }
 
@@ -120,13 +124,19 @@ function mallAdm(m: Crudo): MallAdm {
     estado: m.estado,
     sucursales: ss.map((s) => s.id),
     clientes: [...new Set(ss.map((s) => s.cli as string))],
-    problemas: ss.reduce((a, s) => a + (s.prob?.length ?? 0), 0),
+    problemas: ss.reduce((a, s) => a + abiertosDe(s).length, 0),
     visitasAnio: ss.reduce((a, s) => a + (s.vis ?? 0), 0),
   };
 }
 
+/**
+ * Cuenta del portal. Si su rol es propio de su cliente (ROLES_P con `cli`, no
+ * sale en listarRoles), viaja además con su nombre y permisos para que el panel
+ * no quede en blanco.
+ */
 function cuentaDto(u: Crudo): CuentaPortal {
-  return {
+  const r = (d().ROLES_P as Crudo[]).find((x) => x.id === u.rol);
+  const dto: CuentaPortal = {
     id: u.id,
     clienteId: u.cli,
     nombre: u.nombre,
@@ -142,6 +152,7 @@ function cuentaDto(u: Crudo): CuentaPortal {
     ultimoIngreso: u.ult ? aFecha(u.ult) : null,
     bitacora: (u.bit ?? []).map((b: Crudo) => ({ fecha: aFecha(b.f), texto: b.txt })),
   };
+  return r?.cli ? { ...dto, rolNombre: String(r.nombre ?? ""), permisos: [...(r.perms ?? [])] } : dto;
 }
 
 /** Recalcula lo que depende de las sucursales (prototipo: edSync). */
@@ -490,6 +501,26 @@ export function reposAdminDemo(): ReposAdmin {
         exigirAdmin(ctx);
         const A = d().ADM;
         const dmyIso = (t: string) => t.split("-").reverse().join("-");
+        // La dona, la antigüedad y el total salen de los problemas actuales
+        // (prototipo JS:5456-5458), así lo editado en Problemas se ve aquí.
+        const todos = (d().PB_ALL ?? []) as Crudo[];
+        const abiertos = todos.filter((p) => p.estado !== "resuelto");
+        const hoy = almacen().hoy;
+        const dias = (f: Date) => Math.round((+hoy - +f) / 864e5);
+        const porTipo = new Map<string, number>();
+        for (const p of abiertos) porTipo.set(p.tipo, (porTipo.get(p.tipo) ?? 0) + 1);
+        const tipos = [...porTipo].sort((x, y) => Number(x[0] === "Otro") - Number(y[0] === "Otro") || y[1] - x[1]);
+        const edad = ([["0 a 7 días", 0, 7, "#C39BD3"], ["8 a 30 días", 8, 30, "#6A1F7E"], ["31 a 90 días", 31, 90, "#F2A600"], ["Más de 90 días", 91, Infinity, "#B3261E"]] as const).map(
+          ([l, a, b, c]): [string, number, string] => [l, abiertos.filter((p) => { const n = dias(p.fecha); return n >= a && n <= b; }).length, c]
+        );
+        // Problemas recientes: los del prototipo, con solo los tipos que siguen abiertos.
+        const probs = ((A.probs ?? []) as [string, string, string, string, string[], string][])
+          .map(([fo, fe, cl, su, tp, nota]): [string, string, string, string, string[], string] => {
+            const delFolio = todos.filter((x) => x.folio === fo);
+            const tiposP = tp.filter((t) => !delFolio.length || delFolio.some((x) => x.tipo === t && x.estado !== "resuelto"));
+            return [fo, dmyIso(fe), cl, su, tiposP, nota];
+          })
+          .filter((p) => p[4].length);
         return {
           correo: d().USUARIO_ADM.correo,
           clientesActivos: clientes().filter((c) => c.estado === "activo").length,
@@ -497,13 +528,13 @@ export function reposAdminDemo(): ReposAdmin {
           sucursales: sucursales().filter((s) => s.estado !== "inactiva").length,
           malls: malls().filter((m) => m.estado === "activo" && sucursales().some((s) => s.mid === m.id)).length,
           cuentas: cuentas().length,
-          problemas: sucursales().reduce((a, s) => a + (s.prob?.length ?? 0), 0),
+          problemas: abiertos.length,
           meses: A.meses,
-          tipos: A.tipos,
+          tipos,
           top: A.top,
-          edad: A.edad,
+          edad,
           prox: A.prox.map((p: Crudo[]) => [p[0], p[1], p[2], p[3], p[4], p[5], p[6] ?? null]),
-          probs: A.probs.map((p: Crudo[]) => [p[0], dmyIso(p[1] as unknown as string), p[2], p[3], p[4], p[5]]),
+          probs,
           act: A.act,
         };
       },

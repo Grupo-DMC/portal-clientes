@@ -1,7 +1,6 @@
 "use client";
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
-import { registrarDescarga } from "@/app/actions/notificaciones";
 import { confirmarTrabajo, pedirOtraFecha } from "@/app/actions/portal";
 import { Estado } from "@/components/ui/Campos";
 import { CalendarioMes, SelectorFechas, useHoy, type EventoAgenda } from "@/components/ui/Fechas";
@@ -9,40 +8,22 @@ import { IcCheck, IcDer } from "@/components/ui/Iconos";
 import { Kpis, type DefKpi } from "@/components/ui/Kpis";
 import { Segmentado } from "@/components/ui/Barra";
 import { PanelLateral } from "@/components/ui/PanelLateral";
+import { Selector } from "@/components/ui/Selector";
 import { useToast } from "@/components/ui/Toast";
 import type { Trabajo } from "@/lib/datos/contratos/modulos";
 import { aFecha, deTexto, DIA_MS, dmy, hhmm, MESES_L } from "@/lib/datos/reglas/fechas";
 import { normalizar, plural } from "@/lib/datos/reglas/texto";
-import { avDia, descargarIcs, MES3, slug, type SucursalMini } from "../comun";
+import { avDia, elDia, enlacesCalendario, MES3, type SucursalMini } from "../comun";
 import { conFecha } from "../datosSeguros";
+import { useEntradaUrl } from "../useEntradaUrl";
+import { durTxt, ESTADO_NEUTRO, horaTxt, minDia, tecnicoDe, TIPOS, tipoDe, tituloDe, valido } from "./comun";
 
 // Trabajos planificados (prototipo: data-view="trabajos"): lo que agenda
 // coordinación (calibraciones del plan, visitas por ticket) y lo que sale de
 // las cotizaciones aprobadas. Calendario (por defecto) o lista, filtros por
-// tipo, indicador y tienda, y descarga .ics de todos o de uno.
+// tipo, indicador y tienda; cada trabajo se agrega a Google Calendar u Outlook.
 
-const TIPOS: Record<string, { l: string; c: string; o: string }> = {
-  plan: { l: "Calibración del plan", c: "#6a4ce2", o: "Plan de calibración" },
-  cot: { l: "Trabajo cotizado", c: "#f47230", o: "Cotización aprobada" },
-  tk: { l: "Visita por ticket", c: "#257de0", o: "Ticket" },
-  real: { l: "Visita realizada", c: "#b9b0c2", o: "Acta" },
-};
 const EST: Record<string, [string, string]> = { conf: ["ok", "Confirmado"], prop: ["amb", "Fecha propuesta"], repr: ["cur", "Pediste otra fecha"] };
-const EST_ADM: Record<string, [string, string]> = { ...EST, repr: ["cur", "Pide otra fecha"] };
-/** Origen o estado que la pantalla no conoce: etiqueta neutra, nunca un error. */
-const TIPO_NEUTRO = { l: "Otro trabajo", c: "#8e8696", o: "Sin dato" };
-const tipoDe = (o: string) => TIPOS[o] ?? TIPO_NEUTRO;
-const ESTADO_NEUTRO: [string, string] = ["off", "Sin dato"];
-const durTxt = (m: number) => (!m ? "Duración sin dato" : m >= 60 ? `${Math.floor(m / 60)} h${m % 60 ? " " + (m % 60) + " min" : ""}` : `${m} min`);
-const minDia = (d: Date) => d.getHours() * 60 + d.getMinutes();
-const valido = (x: Trabajo) => conFecha(x.inicio);
-const horaTxt = (x: Trabajo) => {
-  if (!valido(x)) return "—";
-  const i = deTexto(x.inicio);
-  return `${hhmm(minDia(i))}${x.duracion ? "–" + hhmm(minDia(i) + x.duracion) : ""}`;
-};
-const tituloDe = (x: Trabajo) => x.titulo || "Trabajo sin título";
-const tecnicoDe = (x: Trabajo) => x.tecnico.nombre || "Técnico sin asignar";
 
 interface VisitaHecha {
   folio: string;
@@ -56,36 +37,38 @@ interface Props {
   visitas: VisitaHecha[];
   sucursales: SucursalMini[];
   ahora: string;
-  cliente: string;
+  /** Vista cliente del equipo DMC: no confirma, pero sí puede pedir otra fecha. */
   soloLectura: boolean;
   abrirInicial: string | null;
-  /** Vista de administración: todos los clientes, solo lectura, filtro por cliente. */
-  admin?: boolean;
-  clientes?: { id: string; nombre: string }[];
 }
 
 type K = "" | "sem" | "mes" | "prop";
 
-export function Trabajos({ trabajos, visitas, sucursales, ahora: ahoraTxt, cliente, soloLectura, abrirInicial, admin = false, clientes = [] }: Props) {
-  const base = admin ? "/panel/trabajos-planificados" : "/portal/trabajos-planificados";
-  const est = (e: string) => (admin ? EST_ADM : EST)[e] ?? ESTADO_NEUTRO;
+const est = (e: string) => EST[e] ?? ESTADO_NEUTRO;
+
+export function Trabajos({ trabajos, visitas, sucursales, ahora: ahoraTxt, soloLectura, abrirInicial }: Props) {
   const hoy = useHoy();
-  const toast = useToast();
   const suc = useMemo(() => new Map(sucursales.map((s) => [s.id, s])), [sucursales]);
   const [vista, setVista] = useState<"cal" | "lista">("cal");
   const [tipo, setTipo] = useState("");
   const [k, setK] = useState<K>("");
   const [tienda, setTienda] = useState("");
-  const [cli, setCli] = useState("");
   const [anio, setAnio] = useState(hoy.getFullYear());
   const [mes, setMes] = useState(hoy.getMonth());
   const [dia, setDia] = useState<number | null>(+hoy);
   const [abierto, setAbierto] = useState<string | null>(abrirInicial && trabajos.some((t) => t.id === abrirInicial) ? abrirInicial : null);
 
+  // La campana o «Mis cambios» piden otro trabajo (?id=) estando ya en la ruta.
+  useEntradaUrl(["id"], ({ id }) => {
+    if (id && trabajos.some((t) => t.id === id)) setAbierto(id);
+  });
   useEffect(() => {
     // Quita ?id= de la URL sin volver a pedir la página (un router.replace remontaría la pantalla y cerraría el detalle).
-    if (abrirInicial) window.history.replaceState(window.history.state, "", base);
-  }, [abrirInicial, base]);
+    const u = new URL(window.location.href);
+    if (!u.searchParams.has("id")) return;
+    u.searchParams.delete("id");
+    window.history.replaceState(window.history.state, "", u.pathname + u.search);
+  });
 
   const ini = (x: Trabajo) => deTexto(x.inicio);
   const finSemana = +hoy + 7 * DIA_MS;
@@ -94,12 +77,11 @@ export function Trabajos({ trabajos, visitas, sucursales, ahora: ahoraTxt, clien
     mes: (x) => +ini(x) >= +hoy && ini(x).getMonth() === hoy.getMonth() && ini(x).getFullYear() === hoy.getFullYear(),
     prop: (x) => x.estado === "prop",
   };
-  const delCliente = (x: Trabajo) => !cli || x.clienteId === cli;
-  const calza = (x: Trabajo) => valido(x) && delCliente(x) && (!tipo || x.origen === tipo) && (!k || KF[k](x)) && (!tienda || x.sucursalId === tienda);
-  const prox = trabajos.filter((x) => valido(x) && +ini(x) >= +hoy && delCliente(x));
+  const calza = (x: Trabajo) => valido(x) && (!tipo || x.origen === tipo) && (!k || KF[k](x)) && (!tienda || x.sucursalId === tienda);
+  const prox = trabajos.filter((x) => valido(x) && +ini(x) >= +hoy);
   const filtrados = prox.filter(calza);
   // Sin fecha válida: fuera del calendario y de los indicadores; en la lista, al final (con «Por confirmar» o sin indicador).
-  const sinFecha = trabajos.filter((x) => !valido(x) && delCliente(x) && (!tipo || x.origen === tipo) && (!k || (k === "prop" && x.estado === "prop")) && (!tienda || x.sucursalId === tienda));
+  const sinFecha = trabajos.filter((x) => !valido(x) && (!tipo || x.origen === tipo) && (!k || (k === "prop" && x.estado === "prop")) && (!tienda || x.sucursalId === tienda));
   const vacio = trabajos.length === 0;
   const nombre = (id: string) => (id ? suc.get(id)?.nombre ?? "Sucursal sin dato" : "Sin sucursal");
 
@@ -114,13 +96,12 @@ export function Trabajos({ trabajos, visitas, sucursales, ahora: ahoraTxt, clien
   const kpis: DefKpi[] = [
     { clave: "sem", etiqueta: "Esta semana", color: "var(--purple)", valor: prox.filter(KF.sem).length, sub: "Próximos 7 días" },
     { clave: "mes", etiqueta: `En ${MESES_L[hoy.getMonth()]}`, color: "#257de0", valor: prox.filter(KF.mes).length, sub: "Lo que queda del mes" },
-    { clave: "prop", etiqueta: "Por confirmar", color: "var(--amber-bar)", valor: porConf, sub: porConf ? (admin ? "Esperan la confirmación del cliente" : "DMC propuso una fecha: revísala") : "Todo confirmado", aviso: porConf > 0 },
+    { clave: "prop", etiqueta: "Por confirmar", color: "var(--amber-bar)", valor: porConf, sub: porConf ? "DMC propuso una fecha: revísala" : "Todo confirmado", aviso: porConf > 0 },
   ];
   // Sin ningún trabajo, los indicadores quedan en 0 y su detalle en «—».
   if (vacio) for (const x of kpis) x.sub = "—";
-  const tiendas = [...new Set(trabajos.filter(delCliente).map((x) => x.sucursalId))].filter((id) => id && suc.has(id)).sort((a, b) => nombre(a).localeCompare(nombre(b), "es"));
-  const clientesCon = clientes.filter((c) => trabajos.some((x) => x.clienteId === c.id));
-  const nFiltros = [tipo, k, tienda, cli].filter(Boolean).length;
+  const tiendas = [...new Set(trabajos.map((x) => x.sucursalId))].filter((id) => id && suc.has(id)).sort((a, b) => nombre(a).localeCompare(nombre(b), "es"));
+  const nFiltros = [tipo, k, tienda].filter(Boolean).length;
 
   const elegirK = (c: string | null) => {
     const nk = (c ?? "") as K;
@@ -131,12 +112,6 @@ export function Trabajos({ trabajos, visitas, sucursales, ahora: ahoraTxt, clien
     }
     if (nk === "prop") setVista("lista");
   };
-  const icsDe = (L: Trabajo[]) =>
-    L.filter(valido).map((x) => {
-      const s = suc.get(x.sucursalId);
-      return { uid: `${x.id}-${slug(cliente || "dmc")}`, inicio: ini(x), minutos: x.duracion || 60, titulo: "DMC · " + tituloDe(x), lugar: s ? `${s.nombre}, ${s.comuna}` : "", descripcion: [tipoDe(x.origen).l, "Técnico: " + tecnicoDe(x), x.referencia].filter(Boolean).join(" · ") };
-    });
-
   const fila = (x: Trabajo) => {
     const t = tipoDe(x.origen);
     const s = suc.get(x.sucursalId);
@@ -182,22 +157,6 @@ export function Trabajos({ trabajos, visitas, sucursales, ahora: ahoraTxt, clien
           <h2 className="ms-title">Trabajos planificados</h2>
           <p className="pc-sub ms-lead">{lead}</p>
         </div>
-        <div className="ed-hb">
-          <button
-            type="button"
-            className="btn-out ms-btn"
-            disabled={!filtrados.length}
-            title={filtrados.length ? undefined : "No hay trabajos con fecha para exportar"}
-            onClick={() => {
-              descargarIcs(icsDe(filtrados), `dmc-trabajos-${slug(cliente || "dmc")}.ics`, ahora);
-              toast(`${filtrados.length} ${plural(filtrados.length, "trabajo descargado", "trabajos descargados")} para ${admin ? "el" : "tu"} calendario`);
-              registrarDescarga("ics-trabajos", undefined, filtrados.length).catch(() => {});
-            }}
-          >
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="17" rx="2" /><path d="M16 2v4M8 2v4M3 10h18M12 14v4M10 16h4" /></svg>
-            {admin ? "Exportar .ics" : "Agregar a mi calendario"}
-          </button>
-        </div>
       </div>
 
       <Kpis kpis={kpis} activo={k || null} onElegir={elegirK} etiqueta="Resumen de trabajos" clase="tp-kpis" />
@@ -215,26 +174,18 @@ export function Trabajos({ trabajos, visitas, sucursales, ahora: ahoraTxt, clien
           </div>
           <div className="tw-fil">
             {nFiltros > 0 && (
-              <button type="button" className="btn-out sm" onClick={() => { setTipo(""); setK(""); setTienda(""); setCli(""); }}>
+              <button type="button" className="btn-out sm" onClick={() => { setTipo(""); setK(""); setTienda(""); }}>
                 Limpiar filtros
               </button>
             )}
-            {admin && (
-              <label className="ms-sel">
-                <select value={cli} onChange={(e) => { setCli(e.target.value); setTienda(""); }} aria-label="Cliente" className={cli ? "on" : undefined} disabled={!clientesCon.length}>
-                  <option value="">Todos los clientes ({clientesCon.length})</option>
-                  {clientesCon.map((c) => <option key={c.id} value={c.id}>{c.nombre}</option>)}
-                </select>
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
-              </label>
-            )}
-            <label className="ms-sel">
-              <select value={tienda} onChange={(e) => setTienda(e.target.value)} aria-label="Tienda" className={tienda ? "on" : undefined} disabled={!tiendas.length}>
-                <option value="">Todas las tiendas ({tiendas.length})</option>
-                {tiendas.map((id) => <option key={id} value={id}>{nombre(id)}</option>)}
-              </select>
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
-            </label>
+            <Selector
+              className={"bar" + (tienda ? " on" : "")}
+              etiqueta="Tienda"
+              valor={tienda}
+              onCambio={setTienda}
+              disabled={!tiendas.length}
+              opciones={[{ valor: "", texto: `Todas las tiendas (${tiendas.length})` }, ...tiendas.map((id) => ({ valor: id, texto: nombre(id), detalle: suc.get(id)?.comuna }))]}
+            />
             <Segmentado clase="tp-vista" etiqueta="Vista" valor={vista} onCambio={(v) => setVista(v as "cal" | "lista")} opciones={[["cal", "Calendario"], ["lista", "Lista"]]} />
           </div>
         </div>
@@ -242,7 +193,7 @@ export function Trabajos({ trabajos, visitas, sucursales, ahora: ahoraTxt, clien
         {vista === "lista" ? (
           <div className="tp-lista">
             {vacio ? (
-              <div className="ms-empty"><b>Aún no hay trabajos planificados</b>{admin ? "Cuando coordinación agende uno, aparecerá aquí." : "Cuando DMC agende uno, aparecerá aquí."}</div>
+              <div className="ms-empty"><b>Aún no hay trabajos planificados</b>Cuando DMC agende uno, aparecerá aquí.</div>
             ) : !filtrados.length && !sinFecha.length ? (
               <div className="ms-empty"><b>No hay trabajos con esos filtros</b>{nFiltros ? "Prueba con otra tienda o tipo, o limpia los filtros." : "No hay trabajos agendados desde hoy en adelante."}</div>
             ) : (
@@ -273,7 +224,11 @@ export function Trabajos({ trabajos, visitas, sucursales, ahora: ahoraTxt, clien
               eventos={eventos}
               seleccionado={dia}
               onMes={(y, m) => { setAnio(y); setMes(m); setDia(null); }}
-              onDia={(t) => setDia((d) => (d === t && t !== +hoy ? null : t))}
+              onDia={(t) => {
+                setDia((d) => (d === t && t !== +hoy ? null : t));
+                // En pantallas chicas el detalle del día queda bajo el calendario: se lleva a la vista (prototipo: .tp-sel scrollIntoView).
+                setTimeout(() => document.querySelector(".tp-sel")?.scrollIntoView({ block: "nearest", behavior: "smooth" }), 0);
+              }}
               leyenda={Object.values(TIPOS).map((t) => ({ color: t.c, texto: t.l }))}
               detalle={
                 delDia && sel ? (
@@ -293,14 +248,14 @@ export function Trabajos({ trabajos, visitas, sucursales, ahora: ahoraTxt, clien
                     {!delDia.length && <p className="vd-none" style={{ padding: "4px 0 8px" }}>No hay nada agendado este día.</p>}
                   </div>
                 ) : (
-                  <p className="tp-tip">{vacio ? (admin ? "Aún no hay trabajos planificados. Cuando coordinación agende uno, aparecerá aquí." : "Aún no hay trabajos planificados. Cuando DMC agende uno, aparecerá aquí.") : admin ? "Toca un día para ver sus trabajos." : "Toca un día para ver su detalle. Los días pasados muestran las visitas ya realizadas."}</p>
+                  <p className="tp-tip">{vacio ? "Aún no hay trabajos planificados. Cuando DMC agende uno, aparecerá aquí." : "Toca un día para ver su detalle. Los días pasados muestran las visitas ya realizadas."}</p>
                 )
               }
             />
           </div>
         )}
       </section>
-      <p className="tp-src">{admin ? "Trabajos de todos los clientes: los agenda coordinación y salen de las cotizaciones aprobadas." : "Se alimenta del sistema de coordinación de DMC y de las cotizaciones que apruebas."}</p>
+      <p className="tp-src">Se alimenta del sistema de coordinación de DMC y de las cotizaciones que apruebas.</p>
 
       <PanelLateral
         abierto={!!x}
@@ -316,13 +271,7 @@ export function Trabajos({ trabajos, visitas, sucursales, ahora: ahoraTxt, clien
             x={x}
             s={suc.get(x.sucursalId)}
             soloLectura={soloLectura}
-            admin={admin}
             nombreSucursal={nombre(x.sucursalId)}
-            onIcs={() => {
-              descargarIcs(icsDe([x]), `dmc-${slug(tituloDe(x))}.ics`, ahora);
-              toast("Evento descargado: ábrelo para agregarlo a tu calendario");
-              registrarDescarga("ics-trabajo", x.id).catch(() => {});
-            }}
           />
         )}
       </PanelLateral>
@@ -330,7 +279,7 @@ export function Trabajos({ trabajos, visitas, sucursales, ahora: ahoraTxt, clien
   );
 }
 
-function DetalleTrabajo({ x, s, soloLectura, admin, nombreSucursal, onIcs }: { x: Trabajo; s: SucursalMini | undefined; soloLectura: boolean; admin: boolean; nombreSucursal: string; onIcs: () => void }) {
+function DetalleTrabajo({ x, s, soloLectura, nombreSucursal }: { x: Trabajo; s: SucursalMini | undefined; soloLectura: boolean; nombreSucursal: string }) {
   const hoy = useHoy();
   const toast = useToast();
   const t = tipoDe(x.origen);
@@ -339,11 +288,17 @@ function DetalleTrabajo({ x, s, soloLectura, admin, nombreSucursal, onIcs }: { x
   const [pidiendo, setPidiendo] = useState(false);
   const [fecha, setFecha] = useState<Date | null>(null);
   const [motivo, setMotivo] = useState("");
-  const [err, setErr] = useState("");
+  const [err, setErr] = useState<{ fecha?: string; motivo?: string }>({});
   const [ocupado, setOcupado] = useState(false);
   const pasado = conF && +ini < +hoy;
   // Sin fecha válida no se confirma ni se pide otra (no hay qué confirmar).
-  const acciones = !soloLectura && !pasado && conF;
+  const vigente = !pasado && conF;
+  // Confirmar es decisión del cliente; pedir otra fecha también lo puede hacer DMC desde la vista cliente.
+  const puedeConfirmar = !soloLectura && vigente;
+  const lugar = s ? `${s.nombre}, ${s.comuna}` : "";
+  const calendario = conF
+    ? enlacesCalendario({ inicio: ini, minutos: x.duracion || 60, titulo: "DMC · " + tituloDe(x), lugar, descripcion: [t.l, "Técnico: " + tecnicoDe(x), x.referencia].filter(Boolean).join(" · ") })
+    : null;
 
   const confirmar = async () => {
     setOcupado(true);
@@ -352,14 +307,15 @@ function DetalleTrabajo({ x, s, soloLectura, admin, nombreSucursal, onIcs }: { x
     toast(r.ok ? "Fecha confirmada. El técnico queda agendado." : r.error);
   };
   const enviar = async () => {
-    if (motivo.trim().length < 3) return setErr("Cuéntanos el motivo.");
+    const falta = { fecha: fecha ? undefined : "Elige la fecha que prefieres.", motivo: motivo.trim().length < 3 ? "Cuéntanos el motivo." : undefined };
+    if (!fecha || falta.motivo) return setErr(falta);
     setOcupado(true);
-    const r = await pedirOtraFecha(x.id, { fecha: fecha ? aFecha(fecha) : "", motivo });
+    const r = await pedirOtraFecha(x.id, { fecha: aFecha(fecha), motivo });
     setOcupado(false);
-    if (!r.ok) return setErr(r.campos?.motivo ?? r.error);
+    if (!r.ok) return setErr(r.campos ?? { motivo: r.error });
     toast("Solicitud enviada a coordinación");
   };
-  const pedidoTxt = x.pedido ? `Motivo: ${x.pedido.motivo || "sin dato"}${x.pedido.fecha ? ` · ${admin ? "prefiere" : "prefieres"} el ${avDia(deTexto(x.pedido.fecha), hoy).toLowerCase()}` : ""}` : "";
+  const pedidoTxt = x.pedido ? `Motivo: ${x.pedido.motivo || "sin dato"}${x.pedido.fecha ? ` · prefieres ${elDia(deTexto(x.pedido.fecha), hoy)}` : ""}` : "";
   const mallDistinto = s?.mall && normalizar(s.mall) !== normalizar(s.nombre);
 
   return (
@@ -367,14 +323,14 @@ function DetalleTrabajo({ x, s, soloLectura, admin, nombreSucursal, onIcs }: { x
       {x.estado === "prop" && (
         <div className="cu-state amb">
           <i />
-          <div><b>{admin ? "Fecha propuesta al cliente" : "DMC propone esta fecha"}</b><span>{admin ? "Espera que el cliente la confirme o pida otra." : "Confírmala o pide otra. Mientras no la confirmes, el técnico no viaja."}</span></div>
-          {acciones && <button type="button" className="btn-pri sm" onClick={confirmar} disabled={ocupado}>Confirmar</button>}
+          <div><b>DMC propone esta fecha</b><span>Confírmala o pide otra. Mientras no la confirmes, el técnico no viaja.</span></div>
+          {puedeConfirmar && <button type="button" className="btn-pri sm" onClick={confirmar} disabled={ocupado}>Confirmar</button>}
         </div>
       )}
       {x.estado === "repr" && (
         <div className="cu-state cur">
           <i />
-          <div><b>{admin ? "El cliente pidió otra fecha" : "Pediste otra fecha"}</b><span>{pedidoTxt}.{admin ? "" : " Coordinación te responde por correo."}</span></div>
+          <div><b>Pediste otra fecha</b><span>{pedidoTxt}. Coordinación te responde por correo.</span></div>
         </div>
       )}
       <section className="cu-card tp-when" style={{ "--c": t.c } as React.CSSProperties}>
@@ -384,7 +340,13 @@ function DetalleTrabajo({ x, s, soloLectura, admin, nombreSucursal, onIcs }: { x
               <span className="tp-cal"><small>{MES3[ini.getMonth()]}</small><b>{ini.getDate()}</b></span>
               <div><b>{avDia(ini, hoy)}</b><span>{horaTxt(x)} · {durTxt(x.duracion)}{x.duracion ? " aprox." : ""}</span></div>
             </div>
-            <button type="button" className="btn-out sm" onClick={onIcs}>{admin ? "Exportar .ics" : "Agregar a mi calendario"}</button>
+            {calendario && !pasado && (
+              <div className="tp-ag" role="group" aria-label="Agregar a mi calendario">
+                <span>Agregar a</span>
+                <a className="btn-out sm" href={calendario.google} target="_blank" rel="noopener noreferrer">Google Calendar</a>
+                <a className="btn-out sm" href={calendario.outlook} target="_blank" rel="noopener noreferrer">Outlook</a>
+              </div>
+            )}
           </>
         ) : (
           <div className="tp-big">
@@ -412,20 +374,20 @@ function DetalleTrabajo({ x, s, soloLectura, admin, nombreSucursal, onIcs }: { x
             <dt>Origen</dt>
             <dd>
               {t.o}
-              <small className="tk-dd">{x.ticketId && !admin ? <Link className="pf-link" href={`/portal/tickets?id=${encodeURIComponent(x.ticketId)}`}>{x.referencia || x.ticketId}</Link> : x.referencia || "—"}</small>
+              <small className="tk-dd">{x.ticketId ? <Link className="pf-link" href={`/portal/tickets?id=${encodeURIComponent(x.ticketId)}`}>{x.referencia || x.ticketId}</Link> : x.referencia || "—"}</small>
             </dd>
           </div>
         </dl>
       </section>
-      {!admin && <section className="cu-card">
+      <section className="cu-card">
         <div className="cu-ch"><div><h4>Para que todo salga bien</h4></div></div>
         <ul className="tp-det prep">
           <li><span>Avisa al personal de la tienda y, si aplica, a la administración del mall.</span></li>
           {x.duracion >= 120 && <li><span>El trabajo toma varias horas: conviene un horario de bajo flujo.</span></li>}
           <li><span>Ten a mano a alguien que firme el acta al terminar.</span></li>
         </ul>
-      </section>}
-      {x.estado !== "repr" && acciones && (
+      </section>
+      {x.estado !== "repr" && vigente && (
         <section className="cu-card">
           {!pidiendo ? (
             <div className="cu-ch">
@@ -437,26 +399,27 @@ function DetalleTrabajo({ x, s, soloLectura, admin, nombreSucursal, onIcs }: { x
               <div className="cu-ch"><div><h4>Pedir otra fecha</h4><p>Coordinación revisa la agenda de técnicos y te propone una nueva.</p></div></div>
               <div className="cu-form" style={{ marginTop: 10 }}>
                 <div className="fr">
-                  <label id="tpFechaL">Fecha que prefieres <span className="pf-opt">(opcional)</span></label>
+                  <label id="tpFechaL">Fecha que prefieres</label>
                   <SelectorFechas
                     modo="dia"
                     a={fecha}
                     b={null}
                     min={new Date(+hoy + DIA_MS)}
                     max={new Date(+hoy + 120 * DIA_MS)}
-                    placeholder="Cualquier fecha cercana"
-                    etiqueta={fecha ? `Fecha que prefieres: ${dmy(fecha)}` : "Fecha que prefieres: cualquier fecha cercana"}
-                    onAplicar={(a) => setFecha(a)}
+                    placeholder="Elige un día"
+                    etiqueta={fecha ? `Fecha que prefieres: ${dmy(fecha)}` : "Fecha que prefieres: sin elegir"}
+                    onAplicar={(a) => { setFecha(a); setErr((e) => ({ ...e, fecha: undefined })); }}
                   />
+                  <p className="msg" role={err.fecha ? "alert" : undefined}>{err.fecha ?? ""}</p>
                 </div>
                 <div className="fr">
                   <label htmlFor="tpMot">Motivo</label>
-                  <input className={"input" + (err ? " err" : "")} id="tpMot" maxLength={200} placeholder="Ej.: inventario ese día" autoComplete="off" value={motivo} onChange={(e) => { setMotivo(e.target.value); setErr(""); }} onKeyDown={(e) => { if (e.key === "Enter") enviar(); }} aria-describedby="tpMotMsg" />
-                  <p className="msg" id="tpMotMsg" role={err ? "alert" : undefined}>{err}</p>
+                  <input className={"input" + (err.motivo ? " err" : "")} id="tpMot" maxLength={200} placeholder="Ej.: inventario ese día" autoComplete="off" value={motivo} onChange={(e) => { setMotivo(e.target.value); setErr((x) => ({ ...x, motivo: undefined })); }} onKeyDown={(e) => { if (e.key === "Enter") enviar(); }} aria-describedby="tpMotMsg" />
+                  <p className="msg" id="tpMotMsg" role={err.motivo ? "alert" : undefined}>{err.motivo ?? ""}</p>
                 </div>
               </div>
               <div className="cu-edf">
-                <button type="button" className="btn-out sm" onClick={() => { setPidiendo(false); setErr(""); }}>Cancelar</button>
+                <button type="button" className="btn-out sm" onClick={() => { setPidiendo(false); setErr({}); }}>Cancelar</button>
                 <button type="button" className="btn-pri sm" onClick={enviar} disabled={ocupado}>Enviar</button>
               </div>
             </>

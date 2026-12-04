@@ -72,6 +72,8 @@ export interface Firma {
   cargo: string;
   /** Enmascarado (16.842.***-1) salvo con «Mostrar RUT completos». */
   rut: string;
+  /** Hay imagen de la firma para mostrar. En actas antiguas solo quedaron los datos de quien firmó. */
+  imagen: boolean;
 }
 export interface Visita {
   folio: string;
@@ -85,7 +87,8 @@ export interface Visita {
   tecnico: PersonaDmc;
   ayudante: PersonaDmc | null;
   trabajos: string[];
-  problemas: { tipo: string; estado: string }[];
+  /** `nota`: lo que anotó el técnico (panel «Problemas» del detalle de la visita). */
+  problemas: { tipo: string; estado: string; nota?: string }[];
   firma: Firma | null;
   fotos: number;
   videos: number;
@@ -117,17 +120,22 @@ export interface VisitaDetalle extends Visita {
 export type EstadoProblema = "abierto" | "agendado" | "repuesto" | "resuelto";
 export interface Problema {
   id: string;
+  clienteId: string;
+  /** Nombre, mall, comuna, marca y última visita salen de SucursalAdm (cargarDatosAdmin). */
   sucursalId: string;
   tipo: string;
   componente: string;
   cantidad: number;
   nota: string;
+  /** Folio de la visita en que se registró. */
   folio: string;
-  fecha: Fecha;
-  resueltoEn: Fecha | null;
+  /** Cuándo se registró. */
+  fecha: FechaHora;
+  resueltoEn: FechaHora | null;
   estado: EstadoProblema;
   tecnico: PersonaDmc;
-  bitacora: { fecha: Fecha; quien: string; texto: string }[];
+  /** Lo más antiguo primero. `quien` = «Tú» cuando es la cuenta que mira. */
+  bitacora: { fecha: FechaHora; quien: string; texto: string }[];
 }
 
 // ── Tickets ─────────────────────────────────────────────────────────────────
@@ -199,7 +207,9 @@ export interface Cotizacion {
   observaciones: string;
   aprobacion: { fecha: FechaHora; por: string; oc: string; horario: string } | null;
   rechazo: { fecha: FechaHora; motivo: string; comentario: string } | null;
-  anulacion: { fecha: FechaHora } | null;
+  anulacion: { fecha: FechaHora; por: string } | null;
+  /** Último recordatorio que DMC le mandó al cliente. */
+  recordado: FechaHora | null;
   /** Solo las solicitudes (estado «sol»): lo que pidió el cliente. */
   solicitud: { que: string[]; detalle: string; cuando: string; por: string } | null;
 }
@@ -213,6 +223,12 @@ export interface Despacho {
   sucursalId: string | null;
   estado: EstadoDespacho;
   fecha: FechaHora | null;
+  /** Cuándo se agendó (o reagendó) la entrega. */
+  agendado: FechaHora | null;
+  /** Cuándo salió de bodega («en camino»). */
+  salio: FechaHora | null;
+  /** Cuándo confirmó el cliente la recepción conforme. */
+  confirmado: FechaHora | null;
   /** Ventana de entrega («09:00–12:00») o «Lo lleva el técnico el día del trabajo». */
   franja: string;
   transporte: string;
@@ -225,6 +241,33 @@ export interface Despacho {
   /** Trabajo planificado al que va el despacho (cuando lo lleva el técnico). */
   trabajoId: string | null;
 }
+
+// ── Catálogo comercial (formularios del admin) ──────────────────────────────
+export interface ProductoCatalogo {
+  codigo: string;
+  descripcion: string;
+  /** Precio neto. */
+  precio: number;
+  servicio: boolean;
+}
+export interface EjecutivoDmc {
+  nombre: string;
+  correo: string;
+}
+export interface CatalogoComercial {
+  productos: ProductoCatalogo[];
+  ejecutivos: EjecutivoDmc[];
+  /** Folio que tomaría la próxima cotización (solo para mostrarlo); null si no se sabe antes de crearla. */
+  siguienteFolio: string | null;
+}
+
+/** Cómo aprobó el cliente cuando lo registra DMC. */
+export const VIAS_APROBACION = ["Orden de compra", "Correo", "Teléfono"] as const;
+export type ViaAprobacion = (typeof VIAS_APROBACION)[number];
+export const FRANJAS_DESPACHO = ["09:00–12:00", "12:00–15:00", "15:00–18:00"] as const;
+export type FranjaDespacho = (typeof FRANJAS_DESPACHO)[number];
+export const TRANSPORTES_DESPACHO = ["Camión DMC", "Starken"] as const;
+export type TransporteDespacho = (typeof TRANSPORTES_DESPACHO)[number];
 
 // ── Cuentas del portal ──────────────────────────────────────────────────────
 export type EstadoCuenta = "activa" | "invitada" | "suspendida";
@@ -244,6 +287,9 @@ export interface CuentaPortal {
   creada: Fecha;
   ultimoIngreso: Fecha | null;
   bitacora: { fecha: Fecha; texto: string }[];
+  /** Solo cuando su rol es propio del cliente y no viene en la lista de roles. */
+  rolNombre?: string;
+  permisos?: Permiso[];
 }
 export interface RolPortal {
   id: string;
@@ -253,6 +299,8 @@ export interface RolPortal {
   permisos: Permiso[];
   /** Rol base de DMC (no se elimina; el cliente puede ajustarlo). */
   base: boolean;
+  /** Solo los roles propios: el cliente que lo creó. */
+  clienteId?: string;
 }
 export interface SolicitudClave {
   id: string;
@@ -333,7 +381,7 @@ export interface SesionAbierta {
 }
 
 // ── Auditoría ───────────────────────────────────────────────────────────────
-export type AccionAuditada = "VISTA_CLIENTE_ENTRAR" | "VISTA_CLIENTE_SALIR" | "RUT_COMPLETO_MOSTRAR" | "DEMO_REINICIAR" | "LOGIN" | "LOGOUT";
+export type AccionAuditada = "VISTA_CLIENTE_ENTRAR" | "VISTA_CLIENTE_SALIR" | "VISTA_CLIENTE_PIDE_FECHA" | "RUT_COMPLETO_MOSTRAR" | "DEMO_REINICIAR" | "LOGIN" | "LOGOUT";
 export interface EventoAuditoria {
   fecha: FechaHora;
   cuentaId: string;
@@ -374,6 +422,8 @@ export interface ClienteAdm {
   marcas: string[];
   sucursales: number;
   cuentas: number;
+  /** Cuentas que no están suspendidas. Si falta, `cuentas` ya cuenta solo esas (SQL). */
+  cuentasActivas?: number;
   visitasAnio: number;
   ultimaVisita: Fecha | null;
   /** null = sin indicar. */

@@ -62,7 +62,7 @@ export const EVENTOS_CLIENTE: GrupoEventosNotif[] = [
   },
 ];
 
-// Prototipo NT_EV_A, más «Agenda y comercial».
+// Prototipo NT_EV_A, más «Tickets» y «Agenda y comercial».
 export const EVENTOS_ADMIN: GrupoEventosNotif[] = [
   {
     g: "Visitas y problemas",
@@ -73,10 +73,16 @@ export const EVENTOS_ADMIN: GrupoEventosNotif[] = [
     ],
   },
   {
+    g: "Tickets",
+    items: [{ k: "ticket", t: "Un cliente reporta, confirma o reabre un ticket", def: "avisar" }],
+  },
+  {
     g: "Agenda y comercial",
     items: [
       { k: "repr", t: "Un cliente pide otra fecha para un trabajo", def: "avisar" },
       { k: "solcot", t: "Un cliente pide una cotización", def: "avisar" },
+      { k: "preg", t: "Un cliente pregunta por una cotización", def: "avisar" },
+      { k: "probdesp", t: "Un cliente reporta un problema con un despacho", def: "avisar" },
     ],
   },
   {

@@ -9,6 +9,7 @@ import { IcCheck, IcQuitar } from "@/components/ui/Iconos";
 import { Kpis, type DefKpi } from "@/components/ui/Kpis";
 import { Lista } from "@/components/ui/Lista";
 import { PanelLateral } from "@/components/ui/PanelLateral";
+import { Selector } from "@/components/ui/Selector";
 import { useToast } from "@/components/ui/Toast";
 import type { Permiso } from "@/lib/datos/contratos/comun";
 import type { CuentaPortal, RolPortal } from "@/lib/datos/contratos/modulos";
@@ -41,7 +42,8 @@ const slugLocal = (t: string) =>
 
 const IcLocal = () => (<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 9l1.5-5h15L21 9" /><path d="M4 9v11h16V9" /><path d="M9 20v-6h6v6" /></svg>);
 const Avatar = ({ u }: { u: CuentaPortal }) => (<span className={"cu-av" + (u.rolId === "r-local" ? " loc" : "")} aria-hidden="true">{u.rolId === "r-local" ? <IcLocal /> : iniciales(u.nombre)}</span>);
-const Pill = ({ u }: { u: CuentaPortal }) => <Estado tono={EST[u.estado][0]}>{EST[u.estado][1]}</Estado>;
+const est = (e: string): [string, string] => EST[e] ?? ["off", e ? e[0].toUpperCase() + e.slice(1) : "Sin estado"];
+const Pill = ({ u }: { u: CuentaPortal }) => <Estado tono={est(u.estado)[0]}>{est(u.estado)[1]}</Estado>;
 
 interface Props {
   cuentas: CuentaPortal[];
@@ -52,11 +54,13 @@ interface Props {
   /** Dominio de correo de la empresa para sugerir cuentas de local («puma»). */
   marca: string;
   puedeEditar: boolean;
+  /** Permiso «rol»: cambiar el tipo de una cuenta (además de «usr»). */
+  puedeRol?: boolean;
 }
 
 type Panel = { t: "tienda"; id: string } | { t: "cuenta"; id: string } | { t: "nueva"; rol: string; tienda: string };
 
-export function Credenciales({ cuentas, roles, tiendas, yoId, cliente, marca, puedeEditar }: Props) {
+export function Credenciales({ cuentas, roles, tiendas, yoId, cliente, marca, puedeEditar, puedeRol = false }: Props) {
   const [tab, setTab] = useState<"tiendas" | "cuentas" | "roles">("tiendas");
   const [k, setK] = useState<string | null>(null);
   const [q, setQ] = useState("");
@@ -151,6 +155,7 @@ export function Credenciales({ cuentas, roles, tiendas, yoId, cliente, marca, pu
                 onAbrir={(s) => setPanel({ t: "tienda", id: s.id })}
                 etiquetaFila={(s) => `Ver accesos de ${s.nombre}`}
                 claseTabla="cr-tbl"
+                claseFila={(s) => (s.activa ? undefined : "cr-off")}
                 columnas={[
                   { encabezado: "Tienda", celda: (s) => (<><b>{s.nombre}</b><small>{s.comuna} · {s.region}{!s.activa ? " · inactiva" : ""}</small></>) },
                   {
@@ -179,7 +184,7 @@ export function Credenciales({ cuentas, roles, tiendas, yoId, cliente, marca, pu
                     <>
                       <div className="ms-cd-h"><div><b>{s.nombre}</b><small>{s.comuna} · {s.region}</small></div></div>
                       <div className="ms-cd-m">
-                        <div><span>Cuenta del local</span><b>{a.local ? EST[a.local.estado][1] : "Sin cuenta"}</b></div>
+                        <div><span>Cuenta del local</span><b>{a.local ? est(a.local.estado)[1] : "Sin cuenta"}</b></div>
                         <div><span>Jefe de tienda</span><b>{a.jefe ? a.jefe.nombre.split(" ")[0] : "Sin asignar"}</b></div>
                         <div><span>Jefe de zona</span><b>{a.zona.length ? a.zona[0].nombre.split(" ")[0] : "—"}</b></div>
                       </div>
@@ -277,6 +282,7 @@ export function Credenciales({ cuentas, roles, tiendas, yoId, cliente, marca, pu
         cliente={cliente}
         marca={marca}
         puedeEditar={puedeEditar}
+        puedeRol={puedeEditar && puedeRol}
       />
     </main>
   );
@@ -315,6 +321,7 @@ interface PropsPanel {
   cliente: string;
   marca: string;
   puedeEditar: boolean;
+  puedeRol: boolean;
 }
 
 function PanelCredencial(p: PropsPanel) {
@@ -377,7 +384,7 @@ function PanelCredencial(p: PropsPanel) {
   return <NuevaCuenta key={panel.rol + panel.tienda} rolInicial={panel.rol} tiendaInicial={panel.tienda} {...p} />;
 }
 
-function PanelCuenta({ u, setPanel, roles, tiendas, ve, veTienda, cuandoTxt, yoId, puedeEditar }: PropsPanel & { u: CuentaPortal }) {
+function PanelCuenta({ u, setPanel, roles, tiendas, ve, veTienda, cuandoTxt, yoId, puedeEditar, puedeRol }: PropsPanel & { u: CuentaPortal }) {
   const toast = useToast();
   const r = roles.find((x) => x.id === u.rolId);
   const alc = r?.alcance ?? "libre";
@@ -424,7 +431,7 @@ function PanelCuenta({ u, setPanel, roles, tiendas, ve, veTienda, cuandoTxt, yoI
       setEd("alc");
     } else setEd("");
   };
-  const est: [string, string, string, React.ReactNode] =
+  const estado: [string, string, string, React.ReactNode] =
     u.estado === "activa"
       ? ["ok", "Puede entrar al portal", u.ultimoIngreso ? `Último ingreso ${cuandoTxt(u.ultimoIngreso).toLowerCase()} (${dmy(deTexto(u.ultimoIngreso))}).` : "Todavía no ha ingresado.", null]
       : u.estado === "invitada"
@@ -438,6 +445,13 @@ function PanelCuenta({ u, setPanel, roles, tiendas, ve, veTienda, cuandoTxt, yoI
     </div>
   );
   const msg = (k: string) => (<p className="msg" id={"cr" + k + "Msg"} role={err[k] ? "alert" : undefined}>{err[k] ?? ""}</p>);
+  // Enter en un campo de texto del bloque abierto lo guarda (prototipo: data-crok).
+  const enter = (e: React.KeyboardEvent<HTMLElement>) => {
+    const t = e.target as HTMLElement;
+    if (e.key !== "Enter" || !ed || !t.matches("input.input") || ocupado) return;
+    e.preventDefault();
+    e.currentTarget.querySelector<HTMLButtonElement>(`[data-ok="${ed}"]`)?.click();
+  };
   const historial = u.bitacora.map((b, i) => [b, i] as const).sort((a, b) => b[0].fecha.localeCompare(a[0].fecha) || b[1] - a[1]).map((x) => x[0]).slice(0, 6);
 
   return (
@@ -468,11 +482,11 @@ function PanelCuenta({ u, setPanel, roles, tiendas, ve, veTienda, cuandoTxt, yoI
         )
       }
     >
-      <div className={"cu-state " + est[0]}><i /><div><b>{est[1]}</b><span>{est[2]}</span></div>{est[3]}</div>
+      <div className={"cu-state " + estado[0]}><i /><div><b>{estado[1]}</b><span>{estado[2]}</span></div>{estado[3]}</div>
       {soyYo && <p className="ed-note" style={{ marginTop: 12 }}><b>Es tu cuenta.</b> Tu rol y tus tiendas los cambia Grupo DMC. Tus datos y tu contraseña se cambian en Mi perfil.</p>}
 
       <section className="cu-card">
-        <div className="cu-ch"><div><h4>Qué puede hacer</h4><p>Tipo: <b>{r?.nombre ?? "—"}</b></p></div>{btn("rol", "Cambiar tipo")}</div>
+        <div className="cu-ch"><div><h4>Qué puede hacer</h4><p>Tipo: <b>{r?.nombre ?? "—"}</b></p></div>{puedeRol && btn("rol", "Cambiar tipo")}</div>
         {ed === "rol" ? (
           <>
             <div className="cu-radio" role="radiogroup" aria-label="Tipo de cuenta">
@@ -490,17 +504,14 @@ function PanelCuenta({ u, setPanel, roles, tiendas, ve, veTienda, cuandoTxt, yoI
         )}
       </section>
 
-      <section className="cu-card">
+      <section className="cu-card" onKeyDown={enter}>
         <div className="cu-ch"><div><h4>Qué tiendas ve</h4><p>{ALC_TXT[alc]}</p></div>{alc !== "todo" && btn("alc", "Cambiar")}</div>
         {ed === "alc" ? (
           <>
             {alc === "una" ? (
               <div className="fr" style={{ marginTop: 10 }}>
                 <label htmlFor="crAlcUna">Tienda</label>
-                <select className="input" id="crAlcUna" value={alcV[0] ?? ""} onChange={(e) => setAlcV(e.target.value ? [e.target.value] : [])} aria-describedby="crgeneralMsg">
-                  <option value="">Elige la tienda</option>
-                  {tiendas.filter((s) => s.activa).map((s) => <option key={s.id} value={s.id}>{s.nombre}</option>)}
-                </select>
+                <Selector className="input" id="crAlcUna" etiqueta="Tienda" valor={alcV[0] ?? ""} onCambio={(v) => setAlcV(v ? [v] : [])} describedBy="crgeneralMsg" placeholder="Elige la tienda" opciones={[{ valor: "", texto: "Elige la tienda" }, ...tiendas.filter((s) => s.activa).map((s) => ({ valor: s.id, texto: s.nombre }))]} />
               </div>
             ) : (
               <>
@@ -536,7 +547,7 @@ function PanelCuenta({ u, setPanel, roles, tiendas, ve, veTienda, cuandoTxt, yoI
         )}
       </section>
 
-      <section className="cu-card">
+      <section className="cu-card" onKeyDown={enter}>
         <div className="cu-ch"><div><h4>{loc ? "Datos de la cuenta" : "Datos de contacto"}</h4></div>{btn("datos", "Editar")}</div>
         {ed === "datos" ? (
           <>
@@ -608,7 +619,7 @@ function PanelCuenta({ u, setPanel, roles, tiendas, ve, veTienda, cuandoTxt, yoI
       <section className="cu-card">
         <div className="cu-ch"><div><h4>Historial</h4></div></div>
         <ol className="cu-hist">
-          {historial.map((b, i) => (<li key={i}><span>{b.texto}</span><small>{dmy(deTexto(b.fecha))}</small></li>))}
+          {historial.map((b, i) => (<li key={i}><span>{b.texto}</span><small>{b.fecha ? dmy(deTexto(b.fecha)) : ""}</small></li>))}
         </ol>
       </section>
     </PanelLateral>
@@ -721,10 +732,7 @@ function NuevaCuenta({ rolInicial, tiendaInicial, setPanel, roles, tiendas, clie
         {alc === "una" ? (
           <div className="fr">
             <label htmlFor="crNSuc">Tienda</label>
-            <select className={"input" + (err.tienda ? " err" : "")} id="crNSuc" value={tienda} onChange={(e) => elegirTienda(e.target.value)} aria-describedby="crNtiendaMsg">
-              <option value="">Elige la tienda</option>
-              {activas.map((s) => <option key={s.id} value={s.id}>{s.nombre}</option>)}
-            </select>
+            <Selector className={"input" + (err.tienda ? " err" : "")} id="crNSuc" etiqueta="Tienda" invalido={!!err.tienda} valor={tienda} onCambio={elegirTienda} describedBy="crNtiendaMsg" placeholder="Elige la tienda" opciones={[{ valor: "", texto: "Elige la tienda" }, ...activas.map((s) => ({ valor: s.id, texto: s.nombre }))]} />
             {msg("tienda")}
           </div>
         ) : alc === "todo" ? (

@@ -4,17 +4,18 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { useMenu } from "@/components/ui/Barra";
 import { IcAbajo, IcDer, IcDescargar, IcIzq } from "@/components/ui/Iconos";
+import { FirmaVisita, FotosVisita, SIN_IMAGEN_FIRMA, VideosVisita } from "@/components/ui/MediosVisita";
 import { useToast } from "@/components/ui/Toast";
 import type { Sucursal, VisitaDetalle } from "@/lib/datos/contratos/modulos";
 import { deTexto, dmy, hhmm } from "@/lib/datos/reglas/fechas";
-import { FIRMA_VIEWBOX, trazoFirma } from "@/lib/datos/reglas/firma";
 import { normalizar } from "@/lib/datos/reglas/texto";
 import { leerNavVisitas } from "./navegacion";
 import { estadoVisita } from "./comun";
 
 // Detalle de una visita (prototipo: renderVD, «mismo orden que el sistema de
-// técnicos»). Solo lectura. Las descargas van a los Route Handlers de
-// app/api/portal/visitas/[folio]: el acta exige el permiso «Descargar actas en PDF».
+// técnicos»). Solo lectura. Las fotos, los videos, la firma y las descargas salen de
+// los Route Handlers de app/api/portal/visitas/[folio]: el acta exige además el
+// permiso «Descargar actas en PDF».
 
 interface Props {
   v: VisitaDetalle;
@@ -26,12 +27,6 @@ interface Props {
   puedePdf: boolean;
 }
 
-const ICAM = (
-  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-    <path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3z" />
-    <circle cx="12" cy="13" r="3" />
-  </svg>
-);
 const ICHK = (
   <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
     <path d="M20 6 9 17l-5-5" />
@@ -73,7 +68,7 @@ export function DetalleVisita({ v, sucursal: s, local, cliente, todas, puedePdf 
   useEffect(() => {
     const fn = (ev: KeyboardEvent) => {
       const t = ev.target as HTMLElement | null;
-      if (t?.matches?.("input,select,textarea") || (ev.key !== "ArrowLeft" && ev.key !== "ArrowRight")) return;
+      if (t?.matches?.("input,select,textarea,video") || (ev.key !== "ArrowLeft" && ev.key !== "ArrowRight")) return;
       if (document.querySelector('[role="dialog"][aria-modal="true"]')) return;
       const n = nav[i + (ev.key === "ArrowLeft" ? -1 : 1)];
       if (i >= 0 && n) router.push(`/portal/visitas/${encodeURIComponent(n)}`);
@@ -92,12 +87,13 @@ export function DetalleVisita({ v, sucursal: s, local, cliente, todas, puedePdf 
     toast(`Preparando ${tipo === "fotos" ? "las fotos" : "los videos"} en un ZIP`);
     descargar(`${base}/media?tipo=${tipo}`);
   };
-  const ver = () => toast("Las fotos y videos se cargan desde el servidor");
-
-  const shown = Math.min(fotos.length, 5);
-  const mas = fotos.length - shown;
-  const hora = (k: number) => hhmm(Math.min(v.termino, v.inicio + Math.round(((v.termino - v.inicio) * (k + 1)) / (shown + 1))));
-  const dur = (sg: number | null) => (sg == null ? "" : `${Math.floor(sg / 60)}:${String(sg % 60).padStart(2, "0")}`);
+  // «Todo en un ZIP»: el acta (si la cuenta puede bajarla y la visita está cerrada), las fotos y los videos.
+  const conActa = puedePdf && v.estado === "completada";
+  const bajarTodo = () => {
+    menu.setAbierto(false);
+    toast(`Preparando ${conActa ? "el acta y " : ""}los archivos de ${v.folio} en un ZIP`);
+    descargar(`${base}/media?tipo=todo`);
+  };
   const mallDistinto = s.mall && normalizar(s.mall) !== normalizar(local);
 
   return (
@@ -131,6 +127,9 @@ export function DetalleVisita({ v, sucursal: s, local, cliente, todas, puedePdf 
               <IcAbajo />
             </button>
             <div className={"pc-menu" + (menu.abierto ? " open" : "")} role="menu">
+              <button type="button" role="menuitem" disabled={!conActa && !fotos.length && !videos.length} onClick={bajarTodo}>
+                Todo en un ZIP{conActa ? " (acta, fotos y videos)" : " (fotos y videos)"}
+              </button>
               {puedePdf && (
                 <button type="button" role="menuitem" onClick={bajarActa}>
                   Acta en PDF
@@ -163,8 +162,9 @@ export function DetalleVisita({ v, sucursal: s, local, cliente, todas, puedePdf 
             <div className="vd-work">
               <small>{v.motivo}</small>
               {v.trabajos.length ? (
-                v.trabajos.map((t) => (
-                  <div key={t} className="vd-wi">
+                v.trabajos.map((t, i) => (
+                  // Dos trabajos pueden tener el mismo texto: la clave es la posición.
+                  <div key={i} className="vd-wi">
                     {ICHK}
                     <span>{t}</span>
                   </div>
@@ -210,21 +210,7 @@ export function DetalleVisita({ v, sucursal: s, local, cliente, todas, puedePdf 
                 </button>
               )}
             </div>
-            {fotos.length ? (
-              <div className="vd-ph">
-                {fotos.slice(0, shown).map((f, k) => (
-                  <button key={f.id} type="button" className="vd-ft" aria-label={`Ver foto ${k + 1}`} onClick={ver}>
-                    {ICAM}
-                    <span>
-                      <b>Foto</b>
-                      <i>{k === shown - 1 && mas > 0 ? "+" + mas : hora(k)}</i>
-                    </span>
-                  </button>
-                ))}
-              </div>
-            ) : (
-              <p className="vd-none">Sin fotos.</p>
-            )}
+            {fotos.length ? <FotosVisita base={base} folio={v.folio} fotos={fotos} /> : <p className="vd-none">Sin fotos.</p>}
             <div className="vd-eh">
               <span>Videos del trabajo ({videos.length})</span>
               {!!videos.length && (
@@ -233,23 +219,7 @@ export function DetalleVisita({ v, sucursal: s, local, cliente, todas, puedePdf 
                 </button>
               )}
             </div>
-            {videos.length ? (
-              <div className="vd-ph">
-                {videos.slice(0, 3).map((x, k) => (
-                  <button key={x.id} type="button" className="vd-vd" aria-label={`Ver video ${k + 1}`} onClick={ver}>
-                    <svg width="30" height="30" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                      <path d="M8 5v14l11-7z" />
-                    </svg>
-                    <span>
-                      <b>Video del trabajo</b>
-                      <i>{dur(x.duracion)}</i>
-                    </span>
-                  </button>
-                ))}
-              </div>
-            ) : (
-              <p className="vd-none">Sin videos.</p>
-            )}
+            {videos.length ? <VideosVisita base={base} videos={videos} /> : <p className="vd-none">Sin videos.</p>}
           </section>
         </div>
 
@@ -282,7 +252,7 @@ export function DetalleVisita({ v, sucursal: s, local, cliente, todas, puedePdf 
           <section className="card vd-c">
             <div className="vd-last">
               <small>Último movimiento</small>
-              <b>Acta cerrada y firmada en terreno</b>
+              <b>{v.firma ? "Acta cerrada y firmada en terreno" : "Acta cerrada en terreno"}</b>
             </div>
             <ol className="vd-tl">
               <li><span>Llegada del técnico</span><small>{hhmm(v.inicio)}</small></li>
@@ -296,9 +266,7 @@ export function DetalleVisita({ v, sucursal: s, local, cliente, todas, puedePdf 
             </div>
             {v.firma ? (
               <>
-                <svg className="vd-sig" viewBox={FIRMA_VIEWBOX} aria-hidden="true">
-                  <path d={trazoFirma(v.folio)} fill="none" stroke="#231a29" strokeWidth="1.6" strokeLinecap="round" />
-                </svg>
+                {v.firma.imagen ? <FirmaVisita base={base} nombre={v.firma.nombre} /> : <p className="md-sinfirma">{SIN_IMAGEN_FIRMA}</p>}
                 <div className="vd-sigl" />
                 <b className="vd-fn">{v.firma.nombre}</b>
                 <small className="vd-fc">{v.firma.cargo} · RUT {v.firma.rut}</small>
