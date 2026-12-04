@@ -43,7 +43,7 @@ IF NOT EXISTS (SELECT 1 FROM portal.schema_version WHERE version = 9)
     THROW 50010, 'Falta aplicar la migración 009 antes que esta.', 1;
 GO
 
-DECLARE @aplicar bit = 0;   -- ← 1 = aplicar los cambios; 0 = solo mostrar qué tocaría
+DECLARE @aplicar bit = 1;   -- ← 1 = aplicar los cambios; 0 = solo mostrar qué tocaría
 
 /* ---- PASO 1: SELECT previo (nunca cambia nada) ----------------------- */
 SELECT '1 cuentas por completar' AS que,

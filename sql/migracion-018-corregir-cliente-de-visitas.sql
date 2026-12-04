@@ -67,7 +67,7 @@ IF SESSION_CONTEXT(N'cliente_id') IS NOT NULL OR SESSION_CONTEXT(N'es_admin') IS
     THROW 50181, 'La sesión trae contexto del portal o es del rol sys_clientes_app: el RLS ocultaría filas. Córrelo con una cuenta db_owner en una sesión nueva.', 1;
 GO
 
-DECLARE @aplicar bit = 0;   -- ← 1 = aplicar los cambios; 0 = solo mostrar qué tocaría
+DECLARE @aplicar bit = 1;   -- ← 1 = aplicar los cambios; 0 = solo mostrar qué tocaría
 
 /* Visitas incoherentes y avisos de la campana que van con ellas. */
 DECLARE @v TABLE (
